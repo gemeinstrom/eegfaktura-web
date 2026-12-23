@@ -1,3 +1,4 @@
+import {GapRange} from "./billingCheck.model";
 
 
 export type InvestigatorCP = {
@@ -10,8 +11,9 @@ export type ExcelReportRequest = {
   start: number;
   end: number;
   communityId: string;
-  // cps: InvestigatorCP[];
   cps: ParticipantCp[];
+  // without the sheet „Energiedaten“ (platform#303)
+  summaryOnly?: boolean;
 }
 
 export type CpPeriodType = {
@@ -25,4 +27,5 @@ export type ParticipantCp = {
   name: string
   activeSince: number
   inactiveSince: number
+  gaps?: GapRange[]
 }

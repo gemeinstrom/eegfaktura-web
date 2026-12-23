@@ -1,6 +1,6 @@
 import {afterEach, describe, expect, it, vi} from "vitest";
 import {fireEvent, screen, waitFor} from "@testing-library/react";
-import {renderWithProviders} from "../../test-utils";
+import {renderWithProviders, stubApi} from "../../test-utils";
 import EnergyRequestSummaryComponent from "../../../components/notification/EnergyRequestSummary.component";
 import {
   acceptedMetersToCheck,
@@ -53,7 +53,7 @@ const energy = (meters: { meteringPoint: string, missingCount: number, l3Days?: 
 // Api is filled at runtime; the tests put in only what the component calls
 const mockFetch = () => {
   const fetch = vi.fn()
-  Api.energyService = {fetchBillingCheck: fetch} as unknown as typeof Api.energyService
+  stubApi({energyService: {fetchBillingCheck: fetch} as unknown as typeof Api.energyService})
   return fetch
 }
 
@@ -115,6 +115,13 @@ describe("EnergyRequestSummary (platform#173)", () => {
     expect(toCheck[0].activeSince).toBe(own)
     expect(toCheck[0].inactiveSince).toBe(new Date(2026, 8, 30).getTime())
     expect(notCheckable).toEqual(["AT9"])
+  })
+
+  it("hands the supply gaps of the metering point to the check", () => {
+    const p = participant("p1", "Neu", [{meteringPoint: "AT1"}])
+    p.meters[0].participantState.gaps = [{from: "2026-09-10", to: "2026-09-12"}]
+    const {toCheck} = acceptedMetersToCheck(summary({accepted: [{meteringPoint: "AT1", from, to}]}), [p])
+    expect(toCheck[0].gaps).toEqual([{from: new Date(2026, 8, 10).getTime(), to: new Date(2026, 8, 12).getTime()}])
   })
 
   it("never takes a not yet registered entry when another one exists", () => {

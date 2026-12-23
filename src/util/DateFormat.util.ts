@@ -12,6 +12,10 @@ export const formatDate = (d: DateInput): string => moment(d).format("DD.MM.YYYY
 
 export const formatDateTime = (d: DateInput): string => moment(d).format("DD.MM.YYYY HH:mm")
 
+// A day as "YYYY-MM-DD" of the local calendar: what a form holds and the API takes for a day. A Date of local midnight
+// would go out as UTC, which is the day before.
+export const toDayString = (d: moment.MomentInput): string => moment(d).format("YYYY-MM-DD")
+
 // react-datepicker: Austrian German month and weekday names, week starts on Monday, and the field shows and reads
 // "28.10.2026" instead of "October 28, 2026". strictParsing: a typed "05.13.2026" is rejected instead of being read
 // by the Date fallback as 13 May. Typed days and months may omit the leading zero ("1.2.2026", "01.2.2026"); the
@@ -33,6 +37,12 @@ const TYPED_FORMATS = DATE_PICKER_PROPS.dateFormat.map(format => format.replace(
 
 // A picker hands back a Date, the form may hold a string: only a different day counts as a change.
 export const isSameDay = (a?: DateInput | null, b?: DateInput | null) => !!a && !!b && moment(a).isSame(b, "day")
+
+// A typed day „01.08.2026“; null while it is incomplete or invalid. „0026“ is a typing error, as for the picker.
+export const parseTypedDate = (text: string): Date | null => {
+  const date = moment(text.trim(), TYPED_FORMATS, true)
+  return date.isValid() && date.year() >= 1000 ? date.toDate() : null
+}
 
 // A typed range „01.08.2026 - 01.10.2026“; null while it is incomplete or invalid, or when it ends before it starts.
 export const parseDateRange = (text: string): [Date, Date] | null => {

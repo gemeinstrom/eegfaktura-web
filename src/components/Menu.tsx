@@ -14,7 +14,7 @@ import {
 
 import {useLocation} from 'react-router-dom';
 import {
-  informationCircle, logOutOutline, newspaper, swapHorizontalOutline,
+  bookOutline, informationCircle, logOutOutline, newspaper, swapHorizontalOutline,
   people, personCircle, refreshOutline, wallet, walletSharp
 } from 'ionicons/icons';
 import './Menu.css';
@@ -22,15 +22,28 @@ import React, {FC, useEffect, useRef, useState} from "react";
 import {eegAvatar, eegChartBubble, eegChatIcon, eegProcess} from "../eegIcons";
 import {useAppSelector} from "../store";
 import {eegSelector} from "../store/eeg";
-import {useAccessGroups, useHasBilling, useTenant, useTenantDescription} from "../store/hook/Eeg.provider";
+import {useAccessGroups, useTenant, useTenantDescription} from "../store/hook/Eeg.provider";
 import {useUser} from "../store/hook/AuthProvider";
 import {AuthService} from "../service/auth.service";
 import {User} from "oidc-client-ts";
 import {useAuth} from "react-oidc-context";
 import {useLocale} from "../store/hook/useLocale";
 import TenantPicker from "./core/TenantPicker.component";
+import {USER_GUIDE_URL} from "../util/UserGuide.util";
 
-// const UserDetailPopover = (logout: () => Promise<void>, user: User) =>
+// The user guide in a new tab, for every user (support request 25.11.2026).
+export const UserGuideMenuItem: FC = () => {
+  const {t} = useLocale("common")
+  return (
+    <IonMenuToggle autoHide={false}>
+      <IonItem href={USER_GUIDE_URL} target="_blank" rel="noopener noreferrer" lines="none" detail={false}>
+        <IonIcon aria-hidden="true" slot="start" icon={bookOutline}/>
+        <IonLabel>{t("menu.userGuide")}</IonLabel>
+      </IonItem>
+    </IonMenuToggle>
+  )
+}
+
 export const UserDetailPopover:FC<{authSvc: AuthService | undefined, onPickTenant: () => void}> = ({authSvc, onPickTenant}) => {
   const {t} = useLocale("common")
   const [user, setUser] = useState<User|null>()
@@ -99,11 +112,7 @@ const Menu: FC = () => {
   const {isAdmin} = useAccessGroups()
   const {t} = useLocale("common")
   const authSvr = useUser()
-  const billing = useHasBilling()
 
-  // const [userDetail, dismissUserDetail] = useIonPopover(<UserDetailPopover authSvc={authSvr} />, {
-  //   onDismiss: (data: any, role: string) => dismissUserDetail(data, role),
-  // });
 
   const popover = useRef<HTMLIonPopoverElement>(null);
   const [popoverOpen, setPopoverOpen] = useState(false);
@@ -132,19 +141,12 @@ const Menu: FC = () => {
       iosIcon: people,
       mdIcon: people
     },
-    // no tariffs without billing (P2P, EVA; platform#229), for admins and members
-    ...(billing ? [{
+    {
       title: t("menu.rates"),
       url: '/page/rates',
       iosIcon: wallet,
       mdIcon: walletSharp
-    }] : []),
-    // {
-    //   title: 'Profil',
-    //   url: '/page/profiles',
-    //   iosIcon: person,
-    //   mdIcon: person
-    // },
+    },
   ];
 
   const adminPages: AppPage[] = [
@@ -198,7 +200,6 @@ const Menu: FC = () => {
           <IonChip slot="end" onClick={openPopover}>
             <IonAvatar>
               <img alt="Silhouette of a person's head" src="/assets/icon/avatar.svg" />
-              {/*<IonIcon icon={eegAvatar} size="large"/>*/}
             </IonAvatar>
             <IonLabel style={{color: "white"}}>...</IonLabel>
           </IonChip>
@@ -210,7 +211,7 @@ const Menu: FC = () => {
       <TenantPicker isOpen={tenantPickerOpen} onClose={() => setTenantPickerOpen(false)}/>
       <IonContent>
         {/* the notifications come from an admin-only backend call (261024-ca19) */}
-        {isAdmin() && <IonItem button lines="full" routerLink={"/page/notifications"} routerDirection="none">
+        {isAdmin && <IonItem button lines="full" routerLink={"/page/notifications"} routerDirection="none">
           <IonIcon aria-hidden="true" slot="start" ios={eegChartBubble} md={eegChartBubble}/>
           <IonLabel>Nachrichten</IonLabel>
         </IonItem>}
@@ -226,7 +227,7 @@ const Menu: FC = () => {
               </IonMenuToggle>
             );
           })}
-          {isAdmin() && adminPages.filter(p => !(p.forOnline && p.forOnline !== eeg?.online)).map((adminPage, adminIdx) => {
+          {isAdmin && adminPages.filter(p => !(p.forOnline && p.forOnline !== eeg?.online)).map((adminPage, adminIdx) => {
             return (
               <IonMenuToggle key={appPages.length + adminIdx} autoHide={false}>
                 <IonItem className={location.pathname === adminPage.url ? 'selected' : ''} routerLink={adminPage.url}
@@ -239,17 +240,9 @@ const Menu: FC = () => {
           })}
         </IonList>
 
-        {/*<IonList id="labels-list">*/}
-        {/*  <IonListHeader>Labels</IonListHeader>*/}
-        {/*  {labels.map((label, index) => (*/}
-        {/*    <IonItem lines="none" key={index}>*/}
-        {/*      <IonIcon aria-hidden="true" slot="start" icon={bookmarkOutline} />*/}
-        {/*      <IonLabel>{label}</IonLabel>*/}
-        {/*    </IonItem>*/}
-        {/*  ))}*/}
-        {/*</IonList>*/}
       </IonContent>
       <IonFooter>
+        <UserGuideMenuItem/>
         <IonMenuToggle autoHide={false}>
           <IonItem className={location.pathname === "/pages/info" ? 'selected' : ''} id={"open-modal"} lines="none"
                    detail={false}>

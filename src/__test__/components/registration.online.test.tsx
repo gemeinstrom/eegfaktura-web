@@ -1,7 +1,8 @@
-import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
+import {beforeEach, describe, expect, it, vi} from "vitest";
 import {act, fireEvent, render, screen} from "@testing-library/react";
 import React from "react";
 import {EegService} from "../../service/eeg.service";
+import {Api} from "../../service";
 import {ParticipantService} from "../../service/participant.service";
 import {AuthService} from "../../service/auth.service";
 import {Metering} from "../../models/meteringpoint.model";
@@ -12,6 +13,7 @@ import MeteringPointConfirmElement from "../../components/core/elements/Metering
 import ProcessRegisterMeterComponent from "../../components/processDetails/ProcessRegisterMeter.component";
 import "../../util/I18n";
 import AllowParticipantDialog from "../../components/dialogs/AllowParticipant.dialog";
+import {stubApi} from "../test-utils";
 
 // IonModal does not open in jsdom: a stand-in that opens on mount and dismisses through its ref, as the real one does
 vi.mock("@ionic/react", async (importOriginal) => {
@@ -44,15 +46,34 @@ describe("registration sends ONLINE without an activation code", () => {
     fetchMock.mockResolvedValue(ok({}))
     vi.stubGlobal("fetch", fetchMock);
   });
-  afterEach(() => vi.unstubAllGlobals());
 
   it("process „Zählpunkt aktivieren“ sends activationMode ONLINE and no activationCode", async () => {
     const service = new EegService({} as AuthService);
     vi.spyOn(service as any, "lookupToken").mockResolvedValue("token");
-    await service.registerMeteringPoint("RC1", "p1", "AT1", "CONSUMPTION")
+    const from = new Date(2027, 0, 8)
+    await service.registerMeteringPoint("RC1", "p1", "AT1", "CONSUMPTION", from)
 
     expect(fetchMock.mock.calls[0][0]).toMatch(/\/meteringpoint\/p1\/register$/)
+    // from: the day the registration starts, epoch ms of local midnight (platform#272)
+    expect(sentBody()).toEqual({meteringPoint: "AT1", direction: "CONSUMPTION", activationMode: "ONLINE", from: from.getTime()})
+  })
+
+  it("without a day no from goes out: the backend takes the stored day", async () => {
+    const service = new EegService({} as AuthService);
+    vi.spyOn(service as any, "lookupToken").mockResolvedValue("token");
+    await service.registerMeteringPoint("RC1", "p1", "AT1", "CONSUMPTION")
     expect(sentBody()).toEqual({meteringPoint: "AT1", direction: "CONSUMPTION", activationMode: "ONLINE"})
+  })
+
+  it("the registration window is read from the backend as local days (platform#272)", async () => {
+    fetchMock.mockResolvedValue(ok({from: "2026-11-29", to: "2027-01-13"}))
+    const service = new EegService({} as AuthService);
+    vi.spyOn(service as any, "lookupToken").mockResolvedValue("token");
+    const w = await service.fetchRegistrationWindow("RC1")
+
+    expect(fetchMock.mock.calls[0][0]).toMatch(/\/meteringpoint\/registration-window$/)
+    expect(fetchMock.mock.calls[0][1].method).toBe("GET")
+    expect(w).toEqual({from: new Date(2026, 10, 29), to: new Date(2027, 0, 13)})
   })
 
   it("„zulassen“ sends every selected metering point with activationMode ONLINE and an empty activationCode", async () => {
@@ -89,6 +110,8 @@ describe("no offline option in the GUI", () => {
   })
 
   it("process „Zählpunkt aktivieren“ offers neither „Offline-Registrierung“ nor „Aktivierungs-Code“", () => {
+    stubApi({eegService: new EegService({} as AuthService)})
+    vi.spyOn(Api.eegService, "fetchRegistrationWindow").mockResolvedValue({from: new Date(2026, 10, 29), to: new Date(2099, 0, 1)})
     const participant = {id: "p1", firstname: "Max", lastname: "Muster", participantNumber: "1", meters: [meter("AT1")]} as unknown as EegParticipant
     render(<ProcessRegisterMeterComponent eeg={{id: "rc1", communityId: "AT00100000RC1"} as Eeg} meters={participant.meters}
                                           participants={[participant]}
@@ -97,6 +120,7 @@ describe("no offline option in the GUI", () => {
     expect(screen.getByText("Zählpunkt aktivieren")).toBeInTheDocument()
     expect(screen.queryByText(/Offline-Registrierung/)).not.toBeInTheDocument()
     expect(screen.queryByText(/Aktivierungs-Code/)).not.toBeInTheDocument()
+    vi.restoreAllMocks()
   })
 })
 

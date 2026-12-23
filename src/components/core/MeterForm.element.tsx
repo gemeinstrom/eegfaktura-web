@@ -13,7 +13,7 @@ import {useAccessGroups, useEegAllocation, useEegArea} from "../../store/hook/Ee
 import {useLocale} from "../../store/hook/useLocale";
 import {swapHorizontalSharp} from "ionicons/icons";
 import NumberInputForm from "../form/NumberInput.component";
-import {hasBilling, hasMultipleGridOperators} from "../../util/Area.util";
+import {hasMultipleGridOperators} from "../../util/Area.util";
 
 interface MeterFormElementProps {
   rates: EegTariff[]
@@ -48,7 +48,6 @@ const MeterFormElement: FC<MeterFormElementProps> = ({rates, participant, meterR
   }
 
   useEffect(() => {
-    // setSelectedDirection(0)
     setWithWechselrichter(false)
   }, [participant])
 
@@ -65,7 +64,6 @@ const MeterFormElement: FC<MeterFormElementProps> = ({rates, participant, meterR
   }
 
   const onChangeDirection = (s: number) => {
-    // setSelectedDirection(s)
     const value = s === 0 ? "CONSUMPTION" : "GENERATION"
     setValue(`direction`, value, {shouldDirty: true});  // counts as input (unsaved-changes question, platform#228)
     _onChange && _onChange("direction", value)
@@ -79,12 +77,15 @@ const MeterFormElement: FC<MeterFormElementProps> = ({rates, participant, meterR
     }
   }
 
+  // Plain text only: the first clipboard item can be RTF or HTML (copied from a PDF viewer or Word), depending on the
+  // browser and the source program. The cleaned value replaces the browser's own paste afterwards, as before, and is
+  // validated again; a clipboard without text (an image, a file) leaves the field alone.
   const handleMeterPaste = (e: ClipboardEvent<HTMLIonInputElement>) => {
-
-    e.persist()
-    e.clipboardData.items[0].getAsString(text => {
-      setValue && setValue("meteringPoint", text.replace(/[-_]/gi, "").replace(/\s/gi, ""))
-    })
+    const text = e.clipboardData.getData("text/plain")
+    if (text) {
+      setTimeout(() => setValue("meteringPoint", text.replace(/[-_]/gi, "").replace(/\s/gi, ""),
+        {shouldValidate: true, shouldDirty: true}))
+    }
     e.stopPropagation()
   }
 
@@ -126,7 +127,7 @@ const MeterFormElement: FC<MeterFormElementProps> = ({rates, participant, meterR
               changeable={isChangeable()}
             />
           </IonCol>
-          {isAdmin() && !isChangeable() &&
+          {isAdmin && !isChangeable() &&
           <IonCol size="auto">
             <div>
               <IonButton size="small" fill="clear" onClick={() => {
@@ -142,8 +143,7 @@ const MeterFormElement: FC<MeterFormElementProps> = ({rates, participant, meterR
         </IonRow>
       </IonGrid>
       <IonList>
-        {/* the tariff belongs to billing: none for P2P, EVA (platform#229) */}
-        {hasBilling(area) && <SelectForm name={"tariff_id"} label={t("tariff")} control={control} options={getRatesOption()} onChangePartial={_onChange} interfaceOptions={{header: getTarifHeaderString()}}/>}
+        <SelectForm name={"tariff_id"} label={t("tariff")} control={control} options={getRatesOption()} onChangePartial={_onChange} interfaceOptions={{header: getTarifHeaderString()}}/>
         <InputForm name={"meteringPoint"} label={t("metering")} control={control} type="text" readonly={meterReadOnly} protectedControl={meterReadOnly}
                    counter={true} maxlength={33}
                    rules={{

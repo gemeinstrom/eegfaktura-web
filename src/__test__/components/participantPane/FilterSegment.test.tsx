@@ -12,7 +12,8 @@ import "../../../util/I18n"
 
 const renderSegment = (selectedOption: string, setSelectedOption = vi.fn()) =>
   render(<FilterSegmentComponent selectedOption={selectedOption} setSelectedOption={setSelectedOption}
-                                 memberSort="participantNumber" actionFirst={true} setMemberSort={vi.fn()}/>)
+                                 memberSort={{sort: "participantNumber", reversed: false}} actionFirst={true} energySort="disabled"
+                                 setMemberSort={vi.fn()}/>)
 
 describe("FilterSegment: one view choice (platform#214, 28.10.2026)", () => {
   it("offers Standard first, then the filters", () => {
@@ -51,8 +52,15 @@ describe("FilterSegment: one view choice (platform#214, 28.10.2026)", () => {
     expect(alert).toHaveBeenCalledTimes(1)
   })
 
-  it("shows the chosen sort as tooltip", () => {
+  it("shows the chosen sort with its direction as tooltip", () => {
     renderSegment("period")
-    expect(screen.getByTitle("Sortierung: Mitgliedsnummer")).toBeTruthy()
+    expect(screen.getByTitle("Sortierung: Mitgliedsnummer, 1 → 9")).toBeTruthy()
+  })
+
+  it("names the other direction", () => {
+    render(<FilterSegmentComponent selectedOption="period" setSelectedOption={vi.fn()}
+                                   memberSort={{sort: "since", reversed: true}} actionFirst={true}
+                                   energySort="available" setMemberSort={vi.fn()}/>)
+    expect(screen.getByTitle("Sortierung: Mitglied seit, älteste zuerst")).toBeTruthy()
   })
 })

@@ -1,4 +1,4 @@
-import React, {FC, useEffect, useState} from "react";
+import React, {FC, useEffect, useMemo, useState} from "react";
 import ProcessHeaderComponent from "./ProcessHeader.component";
 import ProcessContentComponent from "./ProcessContent.component";
 import CorePageTemplate from "../core/CorePage.template";
@@ -10,10 +10,9 @@ import {EdaProcess, Eeg} from "../../models/eeg.model";
 import {Metering, MeteringProcessStateType} from "../../models/meteringpoint.model";
 import {EegParticipant} from "../../models/members.model";
 import {useForm} from "react-hook-form";
-import {FilterByMeterState, meteringDisplayName, selectedMeters} from "../../util/FilterHelper";
+import {FilterByMeterState, memberOptions, meteringDisplayName, selectedMeters} from "../../util/FilterHelper";
 import {Api} from "../../service";
 import {useLocale} from "../../store/hook/useLocale";
-import {JoinStrings} from "../../util/Helper.util";
 import {TFunction} from "i18next";
 import {isInPartFactWindow, PARTFACT_WINDOW_TEXT} from "../../util/PartFactWindow.util";
 import {useProcessFeedback} from "./useProcessFeedback";
@@ -45,7 +44,6 @@ interface ProcessChangeParticipantFactorComponentProps {
 }
 
 const ProcessChangeParticipantFactorComponent: FC<ProcessChangeParticipantFactorComponentProps> = ({eeg, meters, participants, edaProcess}) => {
-  const [useableMeters, setUsableMeters] = useState<Metering[]>([])
   const [participant, setParticipant] = useState<EegParticipant>()
   const {t} = useLocale("common")
   const {sent, failed} = useProcessFeedback()
@@ -71,19 +69,11 @@ const ProcessChangeParticipantFactorComponent: FC<ProcessChangeParticipantFactor
 
   const [participantId] = watch(['participantId'])
 
-  useEffect(() => {
+  const useableMeters = useMemo(() => {
     const statusPattern:MeteringProcessStateType[] = ['ACTIVE']
-    if (participantId) {
-      const p = participants.find(p=> p.id === participantId)
-      if (p) {
-        setUsableMeters(FilterByMeterState(p.meters, statusPattern))
-      } else {
-        setUsableMeters(FilterByMeterState(meters, statusPattern))
-      }
-    } else {
-      setUsableMeters(FilterByMeterState(meters, statusPattern))
-    }
-  }, [participantId]);
+    const chosen = participantId ? participants.find(p => p.id === participantId) : undefined
+    return FilterByMeterState(chosen ? chosen.meters : meters, statusPattern)
+  }, [participantId, participants, meters]);
 
   const onRequest = async (data: ProcessValues) => {
     if (inWindow && !isInPartFactWindow()) {
@@ -122,11 +112,7 @@ const ProcessChangeParticipantFactorComponent: FC<ProcessChangeParticipantFactor
           <>
             <InputForm name="communityId" label={t("common-info.community-id")} control={control} protectedControl={true}/>
             <BasicSelectComponent control={control} name={"participantId"}
-                                  options={[...participants]
-                                    .sort((a,b) => a.lastname && b.lastname ? a.lastname.localeCompare(b.lastname) : a.firstname.localeCompare(b.firstname))
-                                    .map((p) => {
-                                    return {value: p.id, label: JoinStrings(" ", "-", p.participantNumber, (p.lastname ? p.lastname : ""), p.firstname)}
-                                  })} label={t("participant")}/>
+                                  options={memberOptions(participants)} label={t("participant")}/>
             <BasicSelectComponent control={control} name={"meteringPoints"}
                                   options={useableMeters.map((p) => {
                                     return {value: p.meteringPoint, label: partFactMeterLabel(p, t)}

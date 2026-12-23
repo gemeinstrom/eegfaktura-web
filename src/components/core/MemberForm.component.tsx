@@ -12,7 +12,7 @@ import DatePickerCoreElement from "./elements/DatePickerCore.element";
 import {IbanInputForm} from "../form/IbanInputForm";
 import {PhoneInputForm} from "../form/PhoneInputForm";
 import {useLocale} from "../../store/hook/useLocale";
-import {useAccessGroups, useHasBilling, useTenant} from "../../store/hook/Eeg.provider";
+import {useAccessGroups, useTenant} from "../../store/hook/Eeg.provider";
 import {usePersistBusinessTypeMutation} from "../../store/participant/api";
 import DatePickerFormElement from "../form/DatePickerForm.element";
 import {DebitExtensionComponent} from "./DebitExtensionComponent";
@@ -46,7 +46,6 @@ const MemberFormComponent: FC<MemberFormComponentProps> = ({participant, rates, 
 
   const [persistBusinessType] = usePersistBusinessTypeMutation()
   const {tenant} = useTenant()
-  const billing = useHasBilling()
 
   const formMethods = useForm({
     defaultValues: participant, mode: "all"})
@@ -124,7 +123,7 @@ const MemberFormComponent: FC<MemberFormComponentProps> = ({participant, rates, 
               changeable={isChangeable()}
             />
           </IonCol>
-          {isAdmin() && !isChangeable() &&
+          {isAdmin && !isChangeable() &&
               <IonCol size="auto">
                   <div>
                       <IonButton size="small" fill="clear" onClick={() => {
@@ -142,7 +141,6 @@ const MemberFormComponent: FC<MemberFormComponentProps> = ({participant, rates, 
       </IonGrid>
       <SaveStatus status={saveStatus} invalid={invalid}/>
       <UnsavedChangesGuard dirty={unsaved}/>
-      {/*<form onBlur={handleSubmit(onSubmit)}>*/}
         <IonList>
           <IonListHeader>Kontakt</IonListHeader>
           <InputForm name={"participantNumber"} label={t("participant-nr")} control={control} type="text" onChangePartial={onUpdateBaseData}/>
@@ -163,9 +161,8 @@ const MemberFormComponent: FC<MemberFormComponentProps> = ({participant, rates, 
                          rules={{required: t("warnings.company-name_missing")}} type="text" error={errors.firstname} onChangePartial={onUpdateBaseData}/>
             )
           }
-          {/* member tariff and joining fee belong to billing: none for P2P, EVA (platform#229) */}
-          {billing && <SelectForm name={"tariffId"} label={t("participant_tariff")} control={control} options={getRatesOption()} onChangePartial={onUpdateBaseData}/>}
-          {billing && tenant && isAdmin() && <JoiningFeeMember tenant={tenant} participantId={participant.id}
+          <SelectForm name={"tariffId"} label={t("participant_tariff")} control={control} options={getRatesOption()} onChangePartial={onUpdateBaseData}/>
+          {tenant && isAdmin && <JoiningFeeMember tenant={tenant} participantId={participant.id}
                                                     tariff={rates.find(r => r.id === tariffId)}
                                                     feeInUse={rates.some(hasJoiningFee)}
                                                     track={call => saveStatus.save("joiningFee", call)}/>}
@@ -173,7 +170,7 @@ const MemberFormComponent: FC<MemberFormComponentProps> = ({participant, rates, 
           <InputForm name={"billingAddress.streetNumber"} label="Hausnummer" control={control} type="text" onChangePartial={onUpdateBaseData}/>
           <InputForm name={"billingAddress.zip"} label={t("zip")} control={control} type="text" onChangePartial={onUpdateBaseData}/>
           <InputForm name={"billingAddress.city"} label={t("city")} control={control} type="text" onChangePartial={onUpdateBaseData}/>
-          <PhoneInputForm name={"contact.phone"} control={control} setValue={setValue} onChangePartial={onUpdateBaseData} error={errors.contact?.phone}/>
+          <PhoneInputForm name={"contact.phone"} control={control} onChangePartial={onUpdateBaseData} error={errors.contact?.phone}/>
           <InputForm name={"contact.email"} label={t("email")} control={control} rules={{
             required: t("warnings.email", {context: "missing"}),
             // validate on the normalized form — healable input (outer
@@ -183,37 +180,23 @@ const MemberFormComponent: FC<MemberFormComponentProps> = ({participant, rates, 
           }} isEmail={true} multiple={true} error={errors.contact?.email} onChangePartial={onUpdateBaseData}/>
           <InputForm name={"vatNumber"} label={t("uid")}control={control} type="text" onChangePartial={onUpdateBaseData}/>
         </IonList>
-      {/*</form>*/}
         <IonList>
           <IonListHeader>Bankdaten</IonListHeader>
           <IbanInputForm name={"accountInfo.iban"} control={control} onChangePartial={onUpdateBaseData} error={errors.accountInfo?.iban}
-                         required={billing && isDirectDebit(sepaMode)}/>
+                         required={isDirectDebit(sepaMode)}/>
           <InputForm name={"accountInfo.owner"} label={t("account.owner")} control={control} type="text" onChangePartial={onUpdateBaseData}/>
 
-          {/* direct debit belongs to billing: none for P2P, EVA; the stored values stay (platform#229) */}
-          {billing && <DebitExtensionComponent onUpdateBaseData={onUpdateBaseData}/>}
+          <DebitExtensionComponent onUpdateBaseData={onUpdateBaseData}/>
 
-          {/*<SelectForm name={"accountInfo.sepaDirectDebit"} label={t("account.sepaDirectDebit")} control={control} options={getDebitOptions()} onChangePartial={onUpdateBaseData}/>*/}
-          {/*{sepaMode !== 'NONE' &&*/}
-          {/*    <>*/}
-          {/*        <InputForm name={"accountInfo.bankName"} label={t("account.name")} control={control} type="text" onChangePartial={onUpdateBaseData}/>*/}
-          {/*        <InputForm name={"accountInfo.mandateReference"} label={t("account.mandate-reference")} control={control} type="text" onChangePartial={onUpdateBaseData}/>*/}
-          {/*        <DatePickerCoreElement name={"accountInfo.mandateDate"} label={t("account.mandate-date")}*/}
-          {/*                               initialValue={participant.accountInfo.mandateDate} onChange={onUpdateBaseData}/>*/}
-          {/*    </>*/}
-          {/*}*/}
         </IonList>
 
         <IonList>
           <IonListHeader>Optionals</IonListHeader>
-          {/*<DatePickerCoreElement initialValue={participant.participantSince} name={"participantSince"} label={t("participant-since")}*/}
-          {/*                       placeholder={t("date")} onChange={onUpdateBaseData}/>*/}
           <DatePickerInput name={"participantSince"} label={t("participant-since")}
                            control={control}
                            onChangePartial={onUpdateBaseData
                              ? (date: LocalDate | null) => onUpdateBaseData("participantSince", date)
                              : undefined}/>
-          {/*<InputForm name={"participantSince"} label="Mitglied seit" control={control} type="text"/>*/}
         </IonList>
     </FormProvider>
   )

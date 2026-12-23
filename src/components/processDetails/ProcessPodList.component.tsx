@@ -1,5 +1,6 @@
 import React, {FC} from "react";
-import {IonButton, useIonToast} from "@ionic/react";
+import {IonButton} from "@ionic/react";
+import {useToasts} from "../../store/hook/useToasts";
 import {Api} from "../../service";
 import {EdaProcess, Eeg} from "../../models/eeg.model";
 import {useLocale} from "../../store/hook/useLocale";
@@ -12,6 +13,7 @@ import {useForm} from "react-hook-form";
 import {useConfirm} from "../core/useConfirm";
 import {podListSummary} from "./ProcessConfirm.functions";
 import {hasMultipleGridOperators} from "../../util/Area.util";
+import {useTenant} from "../../store/hook/Eeg.provider";
 
 
 interface ProcessValues {
@@ -28,25 +30,13 @@ const ProcessPodListComponent: FC<ProcessPodListComponentProps> = ({eeg, edaProc
   const {t} = useLocale("common")
   const {t: errorT} = useLocale("error")
 
-  const [toaster] = useIonToast();
+  const toasts = useToasts();
   const confirm = useConfirm()
+  const {tenant} = useTenant()
 
-  const infoToast = (message: string) => {
-    toaster({
-      message: message,
-      duration: 3500,
-      position: "bottom",
-    });
-  };
+  const infoToast = (message: string) => toasts.info(message, 3500)
 
-  const errorToast = (message: string) => {
-    toaster({
-      message: message,
-      duration: 5500,
-      position: "bottom",
-      color: "danger",
-    });
-  };
+  const errorToast = (message: string) => toasts.error(message, 5500)
   // the community's grid operator as the metering points carry it: trimmed, upper case; blank is none
   const communityOperator = eeg.gridOperator?.trim().toUpperCase() || undefined
   const meters = useAppSelector(activeMetersSelector)
@@ -67,7 +57,7 @@ const ProcessPodListComponent: FC<ProcessPodListComponentProps> = ({eeg, edaProc
       // goes to the grid operator: ask first
       if (!await confirm(edaProcess.name, podListSummary(data.operatorId), "Anfordern")) return
       // returned: the submit stays disabled until the request is answered
-      return Api.eegService.syncMeteringPointList(eeg.rcNumber, data.operatorId)
+      return Api.eegService.syncMeteringPointList(tenant, data.operatorId)
         .then(() => infoToast(errorT("process.podList_ok")))
         .catch((e) => {
           console.log(e)

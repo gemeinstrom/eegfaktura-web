@@ -18,17 +18,6 @@ export interface EdaHistoryGroup {
   participant: EegParticipant
 }
 
-export class EdaHistoryEntry {
-  public constructor(
-  public Tenant: string,
-  public conversationId: string,
-  public date: Date,
-  public direction: string,
-  public issuer: string,
-  public message: Record<string, any>,
-  public processType: string,
-  public protocol: string) {}
-}
 
 export class EdaResponseCode {
   static getMessage(code: number): string {
@@ -101,6 +90,10 @@ export class EdaResponseCode {
         return "Zählpunkt ist der Gemeinschafts-ID nicht zugeordnet"
       case 196:
         return "Teilnahme-Limit wird überschritten"
+      case 203:
+        return "Das Mitglied hat die Zustimmung im Netzbetreiber-Portal entzogen."
+      case 204:
+        return "Für den Zählpunkt ist derzeit keine ausreichend stabile Kommunikation möglich."
     }
     return code.toString()
   }

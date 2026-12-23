@@ -195,42 +195,6 @@ export const ConvertExcelToXML = async (tenant: string, billingRunId: string,
         return result;
       }, {} as Record<string, Array<any>>))
       .then((rows: Record<string, Array<any>>) => (summerize ? summerizeSepaModel(rows) : createSepaModel(rows)))
-      // .then(r => {
-      //   console.log(r)
-      //   return r
-      // })
-      // .then((rows: Record<string, Array<any>>) => Object.entries(rows).map(([iban, item]) =>
-      //   !!item ? item.reduce((result, item) => {
-      //     if (!result) {
-      //       result = {
-      //         Amount: 0,
-      //         Iban: item['Empfänger Konto IBAN'],
-      //         MandateRef: item['Empfänger Mandatsreferenz'],
-      //         MandateDate: item['Empfänger Mandatsausstellung'],
-      //         Name: item['Empfänger Name'],
-      //         EndToEndId: item['Abrechnung'],
-      //       } as SepaModelItem
-      //     }
-      //
-      //     if (item['Dokumenttyp'] === 'Rechnung') {
-      //       result.Amount += Number(item['Rechnungsbetrag Brutto'])
-      //     } else {
-      //       result.Amount -= Number(item['Rechnungsbetrag Brutto'])
-      //     }
-      //
-      //     return result
-      //   }, undefined) : {}) as SepaModelItem[])
-      // .then(records => records.reduce((result, item) => {
-      //   item.Iban = item.Iban.replaceAll(' ', '');
-      //   if (item.Amount > 0) {
-      //     item.Amount = roundToTwoDecimalPlaces(Math.abs(item.Amount));
-      //     result.Debit.push(item);
-      //   } else if (item.Amount < 0) {
-      //     item.Amount = roundToTwoDecimalPlaces(Math.abs(item.Amount));
-      //     result.Transfer.push(item);
-      //   }
-      //   return result;
-      // }, {Transfer: [], Debit: []} as SepaModel))
 
     const {core, b2b, skipped, unset} = splitDebitByType(invoiceFile.Debit)
     // Ohne Gläubiger-ID gibt es keine Lastschrift-Datei, die Gutschrift-Datei schon (platform#143).
@@ -343,7 +307,7 @@ export const createSepaCreditTransfer = async (model: SepaModelItem[], eeg: Eeg,
   const sum = model.reduce((sum, r) => sum + r.Amount, 0)
 
   const doc = create({ version: '1.0', encoding: 'UTF-8' })
-    .ele('Document', { xmlns: 'urn:iso:std:iso:20022:tech:xsd:pain.001.001.03' })
+    .ele('Document', { xmlns: 'urn:iso:std:iso:20022:tech:xsd:pain.001.001.09' })
       .ele('CstmrCdtTrfInitn')
         .ele('GrpHdr')
           .ele('MsgId').txt(createMsgId('G')).up()
@@ -365,7 +329,9 @@ export const createSepaCreditTransfer = async (model: SepaModelItem[], eeg: Eeg,
               .ele('Cd').txt('SEPA').up()
             .up()
           .up()
-          .ele('ReqdExctnDt').txt(toLocalISODate(collectionDate)).up()
+          .ele('ReqdExctnDt')
+            .ele('Dt').txt(toLocalISODate(collectionDate)).up()
+          .up()
           .ele('Dbtr')
             .ele('Nm').txt(toSepaText(eeg.accountInfo.owner)).up()
           .up()
@@ -377,7 +343,7 @@ export const createSepaCreditTransfer = async (model: SepaModelItem[], eeg: Eeg,
           .up()
           .ele('DbtrAgt')
             .ele('FinInstnId')
-              .ele('BIC').txt(eeg.accountInfo.bic!).up()
+              .ele('BICFI').txt(eeg.accountInfo.bic!).up()
             .up()
           .up()
           .ele('ChrgBr').txt('SLEV').up();
@@ -402,16 +368,6 @@ export const createSepaCreditTransfer = async (model: SepaModelItem[], eeg: Eeg,
       .up()
       .ele('RmtInf')
         .ele('Ustrd').txt(createRef(r)).up()
-        // .ele('Strd')
-        //   .ele('CdtrRefInf')
-        //     .ele('Tp')
-        //       .ele('CdOrPrtry')
-        //         .ele('Cd').txt('SCOR').up()
-        //       .up()
-        //     .up()
-        //     .ele('Ref').txt(createRef(r)).up()
-        //   .up()
-        // .up()
       .up();
   });
 
@@ -424,7 +380,7 @@ export const createSepaDirectDebit = async (model: SepaModelItem[], eeg: Eeg, pe
   const sum = model.reduce((sum, r) => sum + r.Amount, 0)
 
   const doc = create({ version: '1.0', encoding: 'UTF-8' })
-    .ele('Document', { xmlns: 'urn:iso:std:iso:20022:tech:xsd:pain.008.001.02' })
+    .ele('Document', { xmlns: 'urn:iso:std:iso:20022:tech:xsd:pain.008.001.08' })
       .ele('CstmrDrctDbtInitn')
         .ele('GrpHdr')
           .ele('MsgId').txt(createMsgId(instrument === 'B2B' ? 'B' : 'C')).up()
@@ -442,6 +398,9 @@ export const createSepaDirectDebit = async (model: SepaModelItem[], eeg: Eeg, pe
           .ele('NbOfTxs').txt(model.length.toString()).up()
           .ele('CtrlSum').txt(sum.toFixed(2)).up()
           .ele('PmtTpInf')
+            .ele('SvcLvl')
+              .ele('Cd').txt('SEPA').up()
+            .up()
             .ele('LclInstrm')
               .ele('Cd').txt(instrument).up()
             .up()
@@ -459,7 +418,7 @@ export const createSepaDirectDebit = async (model: SepaModelItem[], eeg: Eeg, pe
           .up()
           .ele('CdtrAgt')
             .ele('FinInstnId')
-              .ele('BIC').txt(eeg.accountInfo.bic!).up()
+              .ele('BICFI').txt(eeg.accountInfo.bic!).up()
             .up()
           .up();
 
@@ -482,6 +441,9 @@ export const createSepaDirectDebit = async (model: SepaModelItem[], eeg: Eeg, pe
               .ele('PrvtId')
                 .ele('Othr')
                   .ele('Id').txt(eeg.accountInfo.creditorId!).up()
+                  .ele('SchmeNm')
+                    .ele('Prtry').txt('SEPA').up()
+                  .up()
                 .up()
               .up()
             .up()
@@ -503,16 +465,6 @@ export const createSepaDirectDebit = async (model: SepaModelItem[], eeg: Eeg, pe
           .up()
         .up()
         .ele('RmtInf')
-          // .ele('Strd')
-          //   .ele('CdtrRefInf')
-          //     .ele('Tp')
-          //       .ele('CdOrPrtry')
-          //         .ele('Cd').txt('SCOR').up()
-          //       .up()
-          //     .up()
-          //     .ele('Ref').txt(createRef(r)).up()
-          //   .up()
-          // .up()
           .ele('Ustrd').txt(createRef(r)).up()
         .up()
       .up();

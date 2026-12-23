@@ -1,18 +1,17 @@
-import React, {createContext, FC, ReactNode, useCallback, useContext, useEffect, useRef, useState} from "react";
+import React, {createContext, FC, ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState} from "react";
 import {store, useAppDispatch, useAppSelector} from "../index";
 import {clearErrorState, eegSelector, fetchEegModel, selectError, selectTenant} from "../eeg";
 import {useGroups, useRoles1, useTenants} from "./AuthProvider";
 import {clearRates, fetchRatesModel} from "../rate";
 import {fetchParticipantModel} from "../participant";
-import {IonSpinner, useIonToast} from "@ionic/react";
+import {useToasts} from "./useToasts";
 import {ActiveTenant, Eeg} from "../../models/eeg.model";
 import {selectedPeriodSelector, setSelectedPeriod} from "../energy";
 import {Api} from "../../service";
 import {firstOpenPeriod} from "../../util/SettlementInterval.util";
 import {useSelector} from "react-redux";
-import {useAuth} from "react-oidc-context";
-import {useGetUserQuery, useLazyGetUserQuery, userApi} from "../user/userApi";
-import {hasBilling} from "../../util/Area.util";
+import {useLazyGetUserQuery, userApi} from "../user/userApi";
+import {isPreviewOnly} from "../../util/Area.util";
 
 
 export interface EegState {
@@ -20,9 +19,9 @@ export interface EegState {
   tenant?: string
   isFetching: boolean
   getTenants: () => {tenant: string; name: string;}[] | undefined
-  isAdmin: () => boolean
-  isOwner: () => boolean
-  isUser: () => boolean
+  isAdmin: boolean
+  isOwner: boolean
+  isUser: boolean
   setTenant: (tenant: string) => void
   refresh: () => void
 }
@@ -30,19 +29,15 @@ export interface EegState {
 const initialState: EegState = {
   isFetching: false,
   getTenants: () => [],
-  isAdmin: () => false,
-  isOwner: () => false,
-  isUser: () => false,
+  isAdmin: false,
+  isOwner: false,
+  isUser: false,
   setTenant: (tenant: string) => {},
   refresh: () => {},
 }
 
 
 export const EegContext = createContext(initialState)
-
-// the period preselected for the community's settlement interval: today's (after an interval change the EEG page
-// selects the first open period instead, eegfaktura-dev#54 #7)
-export const getCurrentPeriod = async (eeg: Eeg | undefined) => firstOpenPeriod(eeg?.settlementInterval, null)
 
 export const EegProvider: FC<{ children: ReactNode }> = ({children}) => {
 
@@ -53,8 +48,7 @@ export const EegProvider: FC<{ children: ReactNode }> = ({children}) => {
   const groups = useGroups();
   const roles = useRoles1()
 
-  const auth = useAuth();
-  const [toaster] = useIonToast()
+  const toasts = useToasts()
 
   const [getUser] = useLazyGetUserQuery()
   const selectUsersResult = userApi.endpoints.getUser.select()
@@ -68,14 +62,7 @@ export const EegProvider: FC<{ children: ReactNode }> = ({children}) => {
   const loadedTenant = useRef<string>()
 
   const errorToast = (message: string | undefined) => {
-    toaster({
-      message: message,
-      duration: 13500,
-      position: "bottom",
-      color: "danger",
-      buttons: [{text: "OK"}],
-      onDidDismiss: (e) => dispatch(clearErrorState())
-    });
+    toasts.error(message ?? "", 13500, {buttons: [{text: "OK"}], onDidDismiss: (e) => dispatch(clearErrorState())});
   };
 
   const activateTenant = (tenant: string) => {
@@ -93,22 +80,6 @@ export const EegProvider: FC<{ children: ReactNode }> = ({children}) => {
     return false
   }
 
-  // const updateTenants = useCallback((tenants: string[]) => {
-  //   const storedTenant = localStorage.getItem("tenant")
-  //   if (storedTenant) {
-  //     if (!isTenantAllowed(storedTenant, tenants)) {
-  //       activateTenant(tenants[0])
-  //     } else {
-  //       activateTenant(storedTenant)
-  //     }
-  //   } else {
-  //     if (tenants && tenants.length > 0) {
-  //       activateTenant(tenants[0])
-  //     } else {
-  //       console.error("Can not find an active tenant")
-  //     }
-  //   }
-  // }, [])
 
   useEffect(() => {
     if (hasError && hasError.hasError) {
@@ -126,7 +97,6 @@ export const EegProvider: FC<{ children: ReactNode }> = ({children}) => {
 
   useEffect(() => {
     if (tenants.length > 0) {
-      // updateTenants(tenants)
       const storedTenant = localStorage.getItem("tenant")
       if (storedTenant) {
         if (!isTenantAllowed(storedTenant, tenants)) {
@@ -144,14 +114,6 @@ export const EegProvider: FC<{ children: ReactNode }> = ({children}) => {
     }
   }, [tenants])
 
-  // useEffect(() => {
-  //   if (eeg) {
-  //     getCurrentPeroid(eeg)
-  //       .then(p => {
-  //         dispatch(setSelectedPeriod(p))
-  //       })
-  //   }
-  // }, [eeg]);
 
   const initApplication = useCallback(async () => {
     setFetching(true)
@@ -163,34 +125,34 @@ export const EegProvider: FC<{ children: ReactNode }> = ({children}) => {
       loadedTenant.current = activeTenant;
       (await Promise.all([
         getUser(),
-        // tariffs only for a community with billing, decided by the type this request loaded (platform#229); after a
-        // failed EEG load as before. Only for the load started last: a late answer of the previous community asks nothing.
-        dispatch(fetchEegModel({tenant: activeTenant})).then(r =>
-          seq === loadSeq.current && (!fetchEegModel.fulfilled.match(r) || hasBilling(r.payload.eeg?.area))
-            ? dispatch(fetchRatesModel({tenant: activeTenant})) : undefined),
+        // tariffs after the EEG, only for the load started last: a late answer of the previous community asks nothing
+        dispatch(fetchEegModel({tenant: activeTenant})).then(() =>
+          seq === loadSeq.current ? dispatch(fetchRatesModel({tenant: activeTenant})) : undefined),
         dispatch(fetchParticipantModel({tenant: activeTenant})),
       ]).then(() => {
-        const eeg = eegSelector(store.getState())
-        return getCurrentPeriod(eeg)
-      }).then((a) => {
         if (seq !== loadSeq.current) return
-        dispatch(setSelectedPeriod(a))
+        // the period preselected for the community's settlement interval: today's (after an interval change the EEG
+        // page selects the first open period instead, eegfaktura-dev#54 #7)
+        dispatch(setSelectedPeriod(firstOpenPeriod(eegSelector(store.getState())?.settlementInterval, null)))
         setFetching(false)
       }))
     }
   }, [activeTenant])
 
-  const value = {
+  const isAdmin = !!groups?.includes("/EEG_ADMIN")
+  const isOwner = !!groups?.includes("/EEG_OWNER")
+  const isUser = !!groups?.includes("/EEG_USER")
+
+  // one value per change, so the consumers render only when something they read changed
+  const value = useMemo(() => ({
     eeg: eeg,
     tenant: activeTenant,
     isFetching: fetching,
     getTenants: () => userData.data,
-    isAdmin: () => (groups ? groups.findIndex(r => r === "/EEG_ADMIN") >= 0 : false),
-    isOwner: () => groups ? groups.findIndex(r => r === "/EEG_OWNER") >= 0 : false,
-    isUser: () => groups ? groups.findIndex(r => r === "/EEG_USER") >= 0 : false,
+    isAdmin, isOwner, isUser,
     setTenant: (tenant: string) => activateTenant(tenant),
     refresh: async () => await initApplication()
-  } as EegState
+  }) as EegState, [eeg, activeTenant, fetching, userData.data, isAdmin, isOwner, isUser, initApplication])
 
   return (
     <EegContext.Provider value={value}>
@@ -219,10 +181,10 @@ export const useEegArea = () => {
   return eeg?.area
 }
 
-// a boolean, so it can be a hook dependency (platform#229)
-export const useHasBilling = () => {
+// a boolean, so it can be a hook dependency (platform#255)
+export const usePreviewOnly = () => {
   const {eeg} = useContext(EegContext)
-  return hasBilling(eeg?.area)
+  return isPreviewOnly(eeg?.area)
 }
 
 export const useEegAllocation = () => {

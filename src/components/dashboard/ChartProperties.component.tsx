@@ -13,11 +13,11 @@ import {
 } from "@ionic/react";
 
 import "./ChartProperty.popup.scss"
-import {generatePeriodOptions, transformPeriodFromSegment} from "../../util/PeriodHelper.functions";
+import {chartHalfYearOptions, generatePeriodOptions, SwitchTarget, transformPeriodFromSegment} from "../../util/PeriodHelper.functions";
 import {CpPeriodType} from "../../models/reports.model";
 import moment from "moment";
 import {dateToDayOfYear, dayOfYearToDate, periodDisplayString, splitCpPeriod, toLocalISODate} from "../../util/Helper.util";
-import {ReportType, SelectedPeriod} from "../../models/energy.model";
+import {SelectedPeriod} from "../../models/energy.model";
 import cn from "classnames";
 import {clampDay, DayBounds} from "./DayView.functions";
 
@@ -30,11 +30,8 @@ interface ChartPropertiesProps {
 
 const ChartProperties:FC<ChartPropertiesProps> = ({selectedPeriod, periods, onDismiss, dayRange}) => {
 
-  // const periods = {begin: "01.01.2023 00:00:0000", end: moment().format("DD.MM.YYYY HH:mm:ss")} as CpPeriodType
-  // const [selectedPeriod, setSelectedPeriod] = useState<SelectedPeriod>(activePeriod);
   const [beginYear, beginMonth, endYear, endMonth] = splitCpPeriod(periods)
 
-  // const peroidOptions_Y = generatePeriodOptions('Y', endMonth, endYear, beginMonth, beginYear)
 
   const getPeriodValue = (period: SelectedPeriod) => {
     let periodString = period.type
@@ -43,21 +40,26 @@ const ChartProperties:FC<ChartPropertiesProps> = ({selectedPeriod, periods, onDi
     return period.type + '_' + period.segment + '_' + period.year
   }
 
-  const getPeriodOptions = (periodType: ReportType) => {
+  const getPeriodOptions = (periodType: SwitchTarget) => {
+    // the half-year list also holds summer and winter (Apr-Sep, Oct-Mar, platform#258)
+    const options = periodType === 'YH'
+      ? chartHalfYearOptions(endMonth, endYear, beginMonth, beginYear)
+      : generatePeriodOptions(periodType, endMonth, endYear, beginMonth, beginYear)
     return (
       <>
-        {generatePeriodOptions(periodType, endMonth, endYear, beginMonth, beginYear).map((o, idx) => (
+        {options.map((o, idx) => (
           <IonSelectOption key={idx} value={getPeriodValue(o)}>{periodDisplayString(o)}</IonSelectOption>
         ))}
       </>
     )
   }
 
-  const getSelectedPeriod = (periodType: ReportType) => {
-    // Default segment when switching period: current date, NOT the EEG period
-    // end. periods.end is typically the year end → the switch would land in a
-    // segment that has no data yet. (Matches prod behaviour.)
-    return getPeriodValue(transformPeriodFromSegment(periodType, selectedPeriod, moment()))
+  const getSelectedPeriod = (periodType: SwitchTarget) => {
+    if (periodType === 'YH' && selectedPeriod.type === 'YS') return getPeriodValue(selectedPeriod)
+    // Default segment when switching period: the last day with energy data (dayRange.last: the data end, at most
+    // yesterday), not today: with Oct-Dec chosen on 2 December, "Monat" opens November, which has data (decision
+    // 02.12.2026). Not periods.end alone, which may lie after the delivered data. Without a range: today, as before.
+    return getPeriodValue(transformPeriodFromSegment(periodType, selectedPeriod, dayRange ? moment(dayRange.last) : moment()))
   }
 
   const getPeroidFromString = (periodString: string): SelectedPeriod => {
@@ -96,10 +98,10 @@ const ChartProperties:FC<ChartPropertiesProps> = ({selectedPeriod, periods, onDi
     onDismiss({type: 'D', year: day.getFullYear(), segment: dateToDayOfYear(day)})
   }
 
-  const isSelected = (period: ReportType): boolean => {
+  const isSelected = (period: SwitchTarget): boolean => {
     switch (period) {
       case 'Y': return selectedPeriod.type === 'Y';
-      case 'YH': return selectedPeriod.type === 'YH';
+      case 'YH': return selectedPeriod.type === 'YH' || selectedPeriod.type === 'YS';
       case 'YQ': return selectedPeriod.type === 'YQ';
       case 'YM': return selectedPeriod.type === 'YM';
       case 'D': return selectedPeriod.type === 'D';

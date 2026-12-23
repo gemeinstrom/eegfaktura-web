@@ -11,7 +11,7 @@ import './FilterSegment.component.scss'
 import {eegFilterList} from "../../eegIcons";
 import {useLocale} from "../../store/hook/useLocale";
 import {swapVertical} from "ionicons/icons";
-import {MemberSort} from "./participantSort";
+import {EnergySortState, MemberSortChoice, sortDirectionKey} from "./participantSort";
 import {MEMBER_FILTER_OPTIONS, MemberFilter} from "./memberFilter.functions";
 import MemberSortPopover from "./MemberSortPopover.component";
 
@@ -23,18 +23,20 @@ export const MEMBER_VIEW_OPTIONS: MemberView[] = ['period', ...MEMBER_FILTER_OPT
 interface FilterSegmentProps {
   selectedOption: string;
   setSelectedOption: (option: string) => void;
-  memberSort: MemberSort;
+  memberSort: MemberSortChoice;
   actionFirst: boolean;
-  setMemberSort: (sort: MemberSort, actionFirst: boolean) => void;
+  energySort: EnergySortState;
+  setMemberSort: (sort: MemberSortChoice, actionFirst: boolean) => void;
 }
 
-const FilterSegmentComponent: FC<FilterSegmentProps> = ({selectedOption, setSelectedOption, memberSort, actionFirst, setMemberSort}) => {
+const FilterSegmentComponent: FC<FilterSegmentProps> = ({selectedOption, setSelectedOption, memberSort, actionFirst, energySort, setMemberSort}) => {
   const [filterAlert] = useIonAlert();
   const {t} = useLocale("common")
   const [sortPopover, dismissSortPopover] = useIonPopover(MemberSortPopover, {
     memberSort,
     actionFirst,
-    onApply: (sort: MemberSort, first: boolean) => {
+    energySort,
+    onApply: (sort: MemberSortChoice, first: boolean) => {
       setMemberSort(sort, first)
       dismissSortPopover()
     },
@@ -67,7 +69,8 @@ const FilterSegmentComponent: FC<FilterSegmentProps> = ({selectedOption, setSele
   }
 
   const viewLabel = t('meterlist.filter_text_' + selectedOption)
-  const sortLabel = t('meterlist.sort_header') + ' ' + t('meterlist.sort_' + memberSort)
+  const sortLabel = t('meterlist.sort_header') + ' ' + t('meterlist.sort_' + memberSort.sort)
+    + ', ' + t(sortDirectionKey(memberSort.sort, memberSort.reversed))
 
   return (
     <div className="period-filter-menu">

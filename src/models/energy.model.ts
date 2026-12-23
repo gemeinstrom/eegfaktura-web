@@ -105,7 +105,9 @@ export interface ProducerReport extends BaseReport {
   produced: number
 }
 
-export type ReportType = 'YH' | "YQ" | 'YM' | 'Y' | 'D'
+// 'YS': season of the dashboard charts (platform#258), segment 1 = summer (Apr–Sep of year), 2 = winter (Oct of year
+// to Mar of the next year); offered in the half-year list of the charts that query by start and end
+export type ReportType = 'YH' | "YQ" | 'YM' | 'Y' | 'D' | 'YS'
 
 export interface RawData {
   ts: number
@@ -122,10 +124,6 @@ export interface RawDataResponse {
   [meterId: string]: RawDataResult
 }
 
-export type EnergyPeriodType = {
-  begin: string;
-  end: string;
-}
 
 export interface SelectedPeriod {
   type: ReportType

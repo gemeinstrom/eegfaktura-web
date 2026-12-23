@@ -1,7 +1,7 @@
 import {describe, expect, it, vi} from "vitest";
 import {act, fireEvent, waitFor} from "@testing-library/react";
 import {MemoryRouter} from "react-router";
-import {renderWithProviders} from "../test-utils";
+import {renderWithProviders, stubApi} from "../test-utils";
 import "../../util/I18n";
 import RateDetailPaneComponent from "../../components/RateDetailPane.component";
 import {updateRate} from "../../store/rate";
@@ -24,9 +24,9 @@ describe("saving a tariff", () => {
   it("leaves the form clean, although the answer comes without the empty fields", async () => {
     const onDirty = vi.fn()
     // as the backend: a new version, and JSON has no undefined fields
-    ;(Api as any).eegService = {
+    stubApi({eegService: {
       addRate: vi.fn(async (_: string, r: EegTariff) => JSON.parse(JSON.stringify({...r, version: (r.version ?? 0) + 1}))),
-    }
+    }} as any)
     const {container} = renderWithProviders(<MemoryRouter><Pane onDirty={onDirty}/></MemoryRouter>,
       {preloadedState: {rate: {ids: [tariff.id], entities: {[tariff.id]: tariff}, selectedRate: tariff}}} as any)
 
@@ -39,9 +39,7 @@ describe("saving a tariff", () => {
 
     await act(async () => { fireEvent.submit(container.querySelector("form#s")!) })
     await waitFor(() => expect((Api as any).eegService.addRate).toHaveBeenCalled())
-    await act(async () => { await new Promise(r => setTimeout(r, 200)) })
-
-    expect(onDirty).toHaveBeenLastCalledWith(false)
+    await waitFor(() => expect(onDirty).toHaveBeenLastCalledWith(false))
     expect((container.querySelector('ion-input[name="name"]') as any).value).toBe("Bezug2")
   })
 })
