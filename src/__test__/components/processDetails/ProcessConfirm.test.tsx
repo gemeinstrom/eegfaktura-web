@@ -35,7 +35,8 @@ vi.mock("react-datepicker", () => ({
 }))
 const inWindow = vi.hoisted(() => ({open: true}))
 vi.mock("../../../util/PartFactWindow.util", () => ({isInPartFactWindow: () => inWindow.open, PARTFACT_WINDOW_TEXT: "x"}))
-vi.mock("../../../store/hook/Eeg.provider", () => ({useTenant: () => ({tenant: "TE100200"})}))
+const currentTenant = vi.hoisted(() => ({value: "TE100200"}))
+vi.mock("../../../store/hook/Eeg.provider", () => ({useTenant: () => ({tenant: currentTenant.value})}))
 
 import "../../../util/I18n";
 import {Api} from "../../../service";
@@ -47,8 +48,9 @@ import ProcessRegisterMeterComponent from "../../../components/processDetails/Pr
 import ProcessRequestValuesComponent from "../../../components/processDetails/ProcessRequestValues.component";
 import ProcessRevokeMeteringpointComponent from "../../../components/processDetails/ProcessRevokeMeteringpoint.component";
 import ProcessPodListComponent from "../../../components/processDetails/ProcessPodList.component";
-import {renderWithProviders} from "../../test-utils";
+import {renderWithProviders, stubApi, flush} from "../../test-utils";
 import {fetchParticipantModel} from "../../../store/participant";
+import {tomorrow} from "../../../components/form/useRegistrationWindow.hook";
 
 const eeg = {id: "te100200", rcNumber: "RC100200", communityId: "AT00999900000TC100200000000000001",
   gridOperator: "AT003000", area: "LEA"} as unknown as Eeg
@@ -63,7 +65,6 @@ const participant = {id: "p1", participantNumber: "7", firstname: "Anna", lastna
   meters: [m1, m2]} as unknown as EegParticipant
 
 const type = (name: string, value: string) => fireEvent.change(screen.getByLabelText(name), {target: {value}})
-const flush = () => act(async () => { await new Promise(r => setTimeout(r, 0)) })
 const submit = async (text: string) => {
   fireEvent.click(submitButton(text))
   await flush()
@@ -76,14 +77,16 @@ const isDisabled = (e: Element) => e.hasAttribute("disabled") && e.getAttribute(
 
 beforeEach(() => {
   inWindow.open = true
+  currentTenant.value = "TE100200"
   alert.mockReset()
-  Api.eegService = {
+  stubApi({eegService: {
     changeMeterPartitionFactor: vi.fn().mockResolvedValue(undefined),
     registerMeteringPoint: vi.fn().mockResolvedValue({}),
+    fetchRegistrationWindow: vi.fn().mockResolvedValue({from: tomorrow()}),
     syncMeteringPoint: vi.fn().mockResolvedValue({skipped: []}),
     revokeMeteringPoint: vi.fn().mockResolvedValue({}),
     syncMeteringPointList: vi.fn().mockResolvedValue(undefined),
-  } as unknown as typeof Api.eegService
+  } as unknown as typeof Api.eegService})
 })
 
 describe("Teilnahmefaktor ändern", () => {
@@ -139,7 +142,7 @@ describe("Zählpunkt anmelden", () => {
     await submit("Anfordern")
     await dismiss("confirm")
     expect(Api.eegService.registerMeteringPoint).toHaveBeenCalledWith("TE100200", "p1", m2.meteringPoint,
-      "CONSUMPTION")
+      "CONSUMPTION", tomorrow())
   })
 })
 
@@ -162,7 +165,7 @@ describe("Zählpunkt anmelden nach Besitzerwechsel", () => {
     await submit("Anfordern")
     expect(alert.mock.lastCall![0].message).toBe(`Zählpunkt ${moved} (337 Neu Carl) online beim Netzbetreiber anmelden?`)
     await dismiss("confirm")
-    expect(Api.eegService.registerMeteringPoint).toHaveBeenCalledWith("TE100200", "p9", moved, "CONSUMPTION")
+    expect(Api.eegService.registerMeteringPoint).toHaveBeenCalledWith("TE100200", "p9", moved, "CONSUMPTION", tomorrow())
   })
 
   it("does not pick a member by itself when two hold the metering point, and lists the number once", async () => {
@@ -191,7 +194,7 @@ describe("Zählpunkt anmelden nach Besitzerwechsel", () => {
     await flush()
     await submit("Anfordern")
     await dismiss("confirm")
-    expect(Api.eegService.registerMeteringPoint).toHaveBeenCalledWith("TE100200", "p9", moved, "CONSUMPTION")
+    expect(Api.eegService.registerMeteringPoint).toHaveBeenCalledWith("TE100200", "p9", moved, "CONSUMPTION", tomorrow())
   })
 })
 
@@ -237,6 +240,36 @@ describe("Datenfreigabe aufheben", () => {
     expect(Api.eegService.revokeMeteringPoint).toHaveBeenCalledWith("TE100200", "p1",
       [{meter: m1.meteringPoint, direction: "CONSUMPTION", consentId: m1.consentId}], new Date(2026, 9, 31).getTime(), undefined)
   })
+
+  const revokeWithReason = async (reason: string) => {
+    render(<ProcessRevokeMeteringpointComponent eeg={eeg} meters={[m1]} participants={[participant]}
+                                                edaProcess={process("Datenfreigabe aufheben")}/>)
+    type("participantId", "p1")
+    await flush()
+    type("meteringPoints", m1.meteringPoint)
+    type("reason", reason)
+    fireEvent.click(screen.getByText("Datum"))
+    await submit("Anfordern")
+  }
+
+  it("sends the typed reason (trimmed) and shows it in the summary", async () => {
+    await revokeWithReason("  Auszug des Mitglieds ")
+    expect(alert.mock.lastCall![0].message).toBe(`Soll die Datenfreigabe für den Zählpunkt ${m1.meteringPoint} beim `
+      + `Netzbetreiber aufgehoben werden? Ende der Datenfreigabe: 31.10.2026. Begründung: „Auszug des Mitglieds“.`)
+    await dismiss("confirm")
+    expect(Api.eegService.revokeMeteringPoint).toHaveBeenCalledWith("TE100200", "p1",
+      [{meter: m1.meteringPoint, direction: "CONSUMPTION", consentId: m1.consentId}], new Date(2026, 9, 31).getTime(),
+      "Auszug des Mitglieds")
+  })
+
+  it("omits a reason of blanks", async () => {
+    await revokeWithReason("   ")
+    expect(alert.mock.lastCall![0].message).not.toContain("Begründung")
+    await dismiss("confirm")
+    expect(Api.eegService.revokeMeteringPoint).toHaveBeenCalledWith("TE100200", "p1",
+      [{meter: m1.meteringPoint, direction: "CONSUMPTION", consentId: m1.consentId}], new Date(2026, 9, 31).getTime(),
+      undefined)
+  })
 })
 
 describe("Zählpunktliste anfordern", () => {
@@ -251,7 +284,16 @@ describe("Zählpunktliste anfordern", () => {
 
     await submit("Zählpunktliste anfordern")
     await dismiss("confirm")
-    expect(Api.eegService.syncMeteringPointList).toHaveBeenCalledWith("RC100200", "AT003000")
+    expect(Api.eegService.syncMeteringPointList).toHaveBeenCalledWith("TE100200", "AT003000")
+  })
+
+  // 261205-mm6: the tenant is the header, not the RC number (GEA: tenant GC123456-001, RC number differs)
+  it("sends the tenant of a GEA community, not its RC number", async () => {
+    currentTenant.value = "GC123456-001"
+    renderWithProviders(<ProcessPodListComponent eeg={{...eeg, rcNumber: "RC123456"} as Eeg} edaProcess={process("Zählpunktliste anfordern")}/>)
+    await submit("Zählpunktliste anfordern")
+    await dismiss("confirm")
+    expect(Api.eegService.syncMeteringPointList).toHaveBeenCalledWith("GC123456-001", "AT003000")
   })
 
   // platform#229 addendum: P2P and EVA run like a BEG, with metering points at several grid operators
@@ -295,7 +337,7 @@ describe("Zählpunktliste anfordern", () => {
     expect(operator.value).toBe("AT003000")
     await submit("Zählpunktliste anfordern")
     await dismiss("confirm")
-    expect(Api.eegService.syncMeteringPointList).toHaveBeenCalledWith("RC100200", "AT003000")
+    expect(Api.eegService.syncMeteringPointList).toHaveBeenCalledWith("TE100200", "AT003000")
   })
 
   it("a blank community operator counts as none", () => {

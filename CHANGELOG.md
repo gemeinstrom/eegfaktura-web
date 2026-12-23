@@ -6,7 +6,441 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/), and
 versioning follows the deployment release tags. Detailed diffs stay in the `git log`;
 this changelog highlights the changes relevant for overview and operations.
 
+Changes that are merged but not released yet are in `changelog.d/` (one file per pull request, see its
+README); the release moves them here.
+
 ## [Unreleased]
+
+## [1.40.1] – 2026-12-13
+
+### Fixed
+- **Names in translated texts no longer show "&amp;" or "&#x2F;".** i18next escaped interpolated values (member,
+  tariff or file name: "Huber & Co", "WP/Heizung"); React escapes itself, so `interpolation.escapeValue` is now off.
+- **The supply-gap texts of the "Lastverlauf" card and of the check row "Versorgungslücken" are translated** (de/en,
+  platform#310). They come from `locales/<lng>/common.json` (`supplyGapCheck.*`) instead of being fixed German strings.
+  The label and hint of the supply gaps below the energy chart (`meteringPoint-supply-gaps*`) now exist in en too.
+- **The check before billing no longer shows "nicht geprüft" for supply gaps without a gap** (platform#310). With an
+  older energystore (answer without `gapValueDays`) the row was always "nicht geprüft", even when no metering point of
+  the check has a gap in the period; it now shows OK ("Keine Werte in Versorgungslücken."). With a gap and an older energystore it
+  stays "nicht geprüft".
+
+## [1.40.0] – 2026-12-13
+
+### Changed
+- **Info icons open a small bubble on click or tap.** The hint at the greyed-out sort "Energiemenge" no longer
+  expands below the list. The help texts next to "Produziert", "Verteilt" and "EVU" on the dashboard opened only on
+  mouse hover, so they did not work on phones and tablets; they now open on click, like the balance help next to them.
+- **Reports and pre-billing checks pass the supply gaps of a metering point to energystore** (platform#310). The energy
+  report and the billing check send `gaps` (first and last day of each gap, start of the local day) per metering point,
+  taken from `participantState.gaps` of the backend. Works with an older backend (no gaps, nothing is sent) and an older
+  energystore (ignores the field). Smart re-request (via the billing check) no longer requests gap days from the grid
+  operator, and the check after an energy-data request respects gaps too; a metering point whose whole active part lies
+  in a gap is no longer listed as incomplete. The `useFieldArray<EegParticipant,'meters'>` type is now given explicitly.
+  A gap never hides existing values: when energystore reports values inside a gap (`gapValueDays`; with an older
+  energystore without the field the row shows "nicht geprüft"), the check before billing shows the warning "Werte in
+  einer Versorgungslücke (<days>) – vor der Abrechnung klären" per metering point, and the "Lastverlauf" card marks such
+  bars with "!" like a Bilanzdifferenz (not in the day view). The card asks energystore only for the metering points
+  whose gap overlaps its period; the bar tooltip and the help popover name the reason (the line under the title counts
+  all marked bars), and a failed check is shown as "Prüfung auf Werte in Versorgungslücken nicht möglich".
+- **Supply gaps are shown read only below the energy chart of a metering point** (platform#310): label
+  "Nicht in der Gemeinschaft (Versorgungslücken)" and the gaps in one line, separated by ", "; nothing without gaps. An info icon (popover on click) explains that gaps are recorded from December 2026
+  and older interruptions still show L0.
+
+## [1.39.0] – 2026-12-12
+
+### Changed
+- **The send button of a billing run opens the send report after the send** (platform#309). Instead of the grey
+  "Bereits versendet (date)" it shows "Versandbericht (date)"; with problems "Versandbericht · N nicht versendet" in red.
+  A click opens the report (the same component as under Messages) in a window; the hint "Den Versandbericht findest du
+  unter Nachrichten." is gone. After a failed send "Erneut senden" stays and a small report icon sits next to it. Runs
+  without a report keep the grey button. Needs billing with `GET /api/billingRuns/{billingRunId}/mailReport`: roll
+  billing out before this web version, otherwise the hint under the button is gone without a replacement.
+
+## [1.38.0] – 2026-12-12
+
+### Added
+- **Send report of the billing under Messages, and two billing settings** (platform#252 stage 1, #305). Messages
+  lists the send reports of the latest 20 billing runs (only runs sent after the billing release with the report)
+  next to the backend notifications, newest first: "Versandbericht
+  Abrechnung <period>" (while sending: "Versand Abrechnung <period> läuft …") with the numbers of documents, mails handed over to
+  the mail server and mails not sent, the groups "Nicht versendet" / "Teilweise versendet" with member, address (shown once: billing's bracketed
+  addresses are dropped when they are exactly the shown ones, platform#306) and
+  reason, the note that no delivery status is available (stage 2) and that the mail server sends throttled, so the
+  last mails of a large billing reach the members some hours later. A failing billing leaves the other messages
+  untouched and shows its error once. After a send the billing run points to the report. The card "Abrechnungseinstellungen"
+  gets two switches: copy of every invoice/credit note mail to the EEG (`ccToEeg`, default off) and the EEG's phone number
+  on documents (`printIssuerPhone`, default on); a missing field of an older billing counts as the default. **Contract
+  dependency:** needs the eegfaktura-billing release with `GET /billingRuns/tenant/{tenant}/mailReports` and the two
+  settings; without it the report is not shown (one error hint) and the switches show their defaults.
+
+### Changed
+- **CI: the security scan restores the sbt cache** (shared `security-scan.yml`, synced from eegfaktura-testbench). Its
+  "Build dependencies" job started sbt without a cache and fetched sbt and the build's plugins from Maven Central on every
+  run (HTTP 429 in eda-xp on 2026-12-06); it now restores the repository's sbt cache, read only. The m2 cache key also
+  follows `project/build.properties` and `project/*.scala` (W-261028-mm7). Without `build.sbt` nothing changes.
+- **CI: the security scan also runs for a commit that changes only the CHANGELOG** (shared `security-scan.yml`).
+  Such a commit skipped the whole scan, the secret scan included, and the next push's range starts after it; release
+  commits still build no image (`rolling-release.yml`). The scan results kept for the CI report now carry the line numbers
+  of misconfigurations (W-261207-mm2) and no scan metadata; the secrets summary names the range step's outcome.
+
+## [1.37.0] – 2026-12-06
+
+### Changed
+- **Code cleanup without behaviour change** (full code review 2026-12): commented-out code and unused exports,
+  selectors, state, actions, i18n keys and stylesheets removed (261205-mm4-21, -22, -10, -5); no more optional token
+  arguments in the services (-9); `isAdmin`/`isOwner`/`isUser` are plain booleans (-17); one `useToasts` helper (-15);
+  one blob download/open helper, a failed document open now shows a message (-16); selector factories and derived
+  lists memoised (-19, -6); `AuthProvider` as function component (-3); the business-type update goes through the
+  participant service and so also sends `Content-Type: application/json` (-11); `toDayString` for date values (-7),
+  leftovers of the input components (-8); one `requestJson` helper in the base service (-1);
+  a fixed sleep in a test replaced by `waitFor` (-23).
+
+### Security
+- **Dependencies: Dependabot alerts closed by pnpm overrides** (no major jump): cross-spawn 7.0.6 → 7.1.1 (#143, #145, #146),
+  terser 5.34.1 → 5.51.3 (#142, replaces PR #338), yaml 1.10.2 → 1.10.3 (#48), @babel/runtime 7.25.7 → 7.26.10 (#14),
+  @tootallnate/once 2.0.0 → 2.0.1 (#65). glob 7.2.3 (development only, fix in 14.x only) and i18next are not changed.
+
+### Fixed
+- **Aborted registration (ABBRUCH_ECON / ABBRUCH_ECOF) shows a text and the reason** (eda-xp 261205-mm4,
+  eegfaktura-backend#191): the notification card was empty; it now names the metering points and the reason. Codes
+  203 („Das Mitglied hat die Zustimmung im Netzbetreiber-Portal entzogen“) and 204 („Für den Zählpunkt ist derzeit keine ausreichend stabile Kommunikation möglich“)
+  are shown as the reason of the metering point (REJECTED / INVALID); for 203 the metering point detail says "Die
+  Anmeldung wurde abgebrochen." instead of "vom Netzbetreiber abgewiesen". The process history shows the reasons only for
+  the online process (ABBRUCH_ECOF is protocol EC_REQ_OFF; the web has no history for it). New text for the offline
+  rejection ABLEHNUNG_ECOF (the card was empty as well). Deploy together with or after eegfaktura-backend#191.
+- **Request metering point list: the tenant is sent as tenant** (261205-mm6), not the RC number; they differ for
+  GEA communities (e.g. `GC123456-001`). The backend takes the community from the tenant only.
+- **Period selector: no state is set while rendering, and the fallback month without a period end is 1-based**
+  (261205-mm5). The options and the selected entry are derived, not stored; the visible list is unchanged.
+- **Metering point: the field „Aktiv ab“ of an offline community or of a metering point reported active shows its own
+  error** (261205-mm1). It was given the error of the requested day (`registeredSince`); no visible effect today, as
+  the field has no rule of its own.
+- **Tests: the billing settings test no longer fails the run now and then** (pre-existing): `ion-img` loaded its image
+  in a timer that fired after the test environment was gone („requestAnimationFrame is not defined“).
+- **Export dialog: „Export“ without a period says so** („Bitte zuerst einen Zeitraum wählen.“). Before, nothing
+  happened and nothing said why; the hint goes once a period is chosen.
+
+### Changed
+- **Member search ignores accents** like the tariff search and the community picker (261205-mm2-10): „muller“ finds
+  „Müller“, „zoe“ finds „Zoë“, in names, member numbers, e-mail addresses and metering points.
+- **Code quality** (code-quality review 2026-12-05, 261205-mm2-1, -2, -4 to -9, -11, -13): one helper each for the
+  date range of a period (the copy for the active members lacked season and day; neither reaches it today), the
+  window of a metering point in the energy report requests, the list of registration states and the member selection
+  of the process forms; month names of the date picker for the settlement periods; the member sort takes the chosen
+  sort as one value; no async wrapper for the preselected period, one reducer case for a changed EEG; leftovers
+  removed. In „Zählpunkt abmelden“ a member without last name now reads „7 - Anna“ as in the other process forms
+  (before with doubled spaces). Tests: Api services and stubbed globals are reset after every test (`stubApi`,
+  `unstubGlobals`), one `flush` helper, no fixed wait in the paste test, one test directory for utilities.
+- **Energy export: the sheet „Energiedaten“ (quarter-hour values) only when ticked** (platform#303, project group
+  04.12.2026). The export dialog has a checkbox „Mit Viertelstundenwerten“, off by default:
+  the file then holds only the summary, much smaller. Needs energystore with `summaryOnly`
+  (eegfaktura-energystore, platform#303): roll out energystore first. An older energystore ignores the field and
+  sends the full file as before.
+- **Member list: the sorts „Nachname“ and „Vorname“ become one sort „Name“** (platform#302, project group
+  03.12.2026). A private member is sorted by last name, equal last names by first name; a company by its company name.
+  A private member without a last name is sorted by the first name the list shows; a member without the private role
+  counts as a company, as in the list. Before, companies (no last name) always stood at the end with „Nachname“. A stored „Nachname“ or „Vorname“ is read
+  as „Name“ with its direction. 5 criteria left.
+- **Dashboard: a switch of the period type opens the segment of the last data, not of today** (decision
+  02.12.2026). The reference is the last day with energy data of the community (at most yesterday) instead of
+  today: with „Okt–Dez 2026“ chosen on 2 December and data until 30 November, „Monat“ opens November instead of the
+  almost empty December. The reference is held within the chosen period, so the switch never leaves it: in the
+  first days of a period, whose data still end in the one before, it opens the period's first segment (before, with
+  today as reference, the upper bound alone sufficed). From a chosen day, a longer type opens the month, quarter or
+  half year containing that day (before: the one of today). From summer or winter the switch stays in the season.
+  Without a data range the reference stays today.
+
+## [1.36.0] – 2026-12-02
+
+### Changed
+- **Metering point chart: a switch of the period type stays inside the chosen period** (decision 02.12.2026).
+  A shorter type („Monat“, „Quartal“, „Halbjahr“, „Tag“) opens on this metering point's last data, but not later
+  than the period shown before: with „Jul–Sep 2026“ chosen, „Monat“ opens September 2026 and „Tag“ 30.09.2026, also
+  when the data goes on. A type at least as long opens the period containing the chosen one (a click on „Tag“ in the day view keeps
+  the day; before, it jumped to the last day with data). Before, month,
+  quarter and half year jumped to the end of the whole community's data (e.g. Dezember 2026), and the day of an
+  earlier period opened on the start of the data range. If the metering point's data ends before the chosen period,
+  a shorter type opens on its last data, also in an earlier year, as the day did before; without a known end at most
+  on yesterday (day) or today.
+
+### Fixed
+- **Flaky test `AppOutlet.tenantSwitch` fixed** (tracking web 261202-mm1, tests only). The first page change ran
+  through Ionic's real, animated commit before the test's replacement was in place, and sometimes left the first page
+  invisible; the replacement now sits on the element class before the first render.
+
+## [1.35.1] – 2026-12-02
+
+### Changed
+- **Member list sort menu shorter** (platform#293, decided 02.12.2026 after the pilot look). The sorts „Einzugsart“
+  and „Ort“ are gone (6 criteria left, each in both directions); a stored choice of one of them falls back to the
+  member number. The hint why „Energiemenge“ is greyed out sits behind an ⓘ next to it and opens on a tap (tooltip on
+  hover), instead of taking four lines below the list.
+
+## [1.35.0] – 2026-12-02
+
+### Changed
+- **Member list: every sort in both directions** (platform#293). The sort menu lists each criterion once (8 instead
+  of 10 entries) with a switch for the direction below, named the way the list looks: „1 → 9 / 9 → 1“, „A → Z /
+  Z → A“, „neueste / älteste zuerst“, „größte / kleinste zuerst“. Another criterion starts in its usual direction, so
+  picking a criterion sorts as before. Empty values stay at the end in both directions (energy: a metering point
+  without values still counts as the smallest amount); the debit type has one order only (switch greyed out). A choice stored by 1.34.0 (e.g. „Mitglied seit (älteste zuerst)“) is taken over; the
+  direction is kept in the browser under `eegfaktura.memberSortReversed`.
+
+## [1.34.0] – 2026-12-02
+
+### Fixed
+- **Community settings: the legal form is saved** (tracking web 261130-mm1, pre-existing). Choosing another legal
+  form changed only the form; it was never sent, unlike every other field of the page, and was lost on reload.
+
+### Changed
+- **Communities with time-based tariffs (Zeitfenster-Tarif) load as fast as others** (platform#289, concept day sums
+  stage 5). The member list and the metering point view request the energy report without time windows, so
+  energystore 1.13.0 answers it from its day sums. Only a billing run or preview reads the per-window sums: it fetches
+  the report once more with the windows, for the time-based metering points of the billed members and the billing
+  period, and builds their allocations from that answer as before. If that fetch fails or a time-based metering point
+  comes back without per-window sums, the run does not start („Die Energiemengen der Zeitfenster-Tarife konnten nicht
+  geladen werden …“) and nothing is sent to billing. Communities without time-based tariffs make no extra request.
+- **Label of the register number in the community settings follows the legal form** (platform#263). „Verein“ shows
+  „ZVR-Zahl“, „Genossenschaft“ and „Gesellschaft“ „Firmenbuchnummer“, „Keine“ „Registernummer“; without a legal form
+  it stays „Firmennummer“. The label follows the form at once, before saving; the stored value is unchanged.
+  Below the field a hint asks admins for the number only, without „ZVR“ or „FN“ in front (the documents print the
+  label themselves); a user who can only read sees no hint. **Deploy no later than eegfaktura-billing#120**: billing
+  prints the label by the stored legal form, which an older web did not save.
+
+## [1.33.0] – 2026-11-29
+
+### Fixed
+- **Chart of a metering point: the period chosen last stays** (platform#288). Switching the period while an earlier
+  one was still loading (the year view of a metering point takes up to 30 s in production) showed the earlier one
+  when its answer came in; now an earlier request is cancelled and its answer dropped. While a period loads, the chart
+  says „Energiedaten werden geladen …“ and is dimmed; a failed load says so and dims the former chart, which stayed
+  without a word before. A period loaded once is shown again without a new request while the metering point stays
+  selected and no new community report came in. The chart no longer takes the community report while it is still
+  loading (it held the values of the former period under the new one).
+  Also: any re-render of the details pane (e.g. another tab) reset the chart to the community period, because the pane
+  built a new report selector on each render; and with an owner change the chart of a metering point stayed when the
+  other participation was selected, with that participation's periods (now one chart per participation).
+
+## [1.32.0] – 2026-11-29
+
+### Added
+- **Legal form „Keine“** (platform#287): the community settings offer „Keine“ (`keine`) besides Verein,
+  Genossenschaft and Gesellschaft, for communities without a legal entity (GEA, P2P). The backend stores the value
+  as it comes; no backend change is needed for saving.
+
+## [1.31.0] – 2026-11-28
+
+### Added
+- **„Aktiv ab“ is the requested activation day of an online community** (platform#272, concept konzepte#29). Before,
+  the field did nothing for an online community: the registration started tomorrow or on „Mitglied seit“.
+  - Creating a member, adding a metering point to a member: „Aktiv ab“ is tomorrow unless chosen otherwise and goes
+    to the backend as `registeredSince` (the requested day). The calendar offers tomorrow up to the 30th Austrian
+    working day only; a day typed outside is an error. The bounds come from the new backend endpoint
+    `GET /meteringpoint/registration-window`; until it answers, tomorrow is the lower bound and there is no upper one.
+    A hint under the field says what the day does; for an inactive or revoked metering point it adds that a
+    re-activation keeps the date of the first activation. Creating a member no longer overwrites `registeredSince` of the
+    metering points with „Mitglied seit“ for online communities (offline unchanged).
+  - The metering point form shows by state: „Aktiv ab (noch nicht beantragt)“ (NEW, editable), „Aktiv ab (beantragt)“
+    (INIT, PENDING, APPROVED, read only), „Aktiv ab“ (rejected, invalid, revoked, inactive: editable, the day of the
+    next registration) and „Aktiv ab (vom Netzbetreiber gemeldet)“ (active: the activation date, read only). Before
+    the activation the field shows and saves `registeredSince`, no longer the activation date. Offline unchanged.
+  - Activating a member (online): the dialog notes each selected metering point where „Mitglied seit“ decides the
+    start, i.e. is after its day and after tomorrow („es gilt „Mitglied seit““); it does not block. Adding a metering
+    point to a member shows the same note before saving. A refusal of the backend now shows its reason in the toast.
+  - „Zählpunkt aktivieren“ (processes): after choosing the metering point an „Aktiv ab“ field shows its stored day
+    (a day already past: tomorrow), with the same bounds, and sends it as `from` of `POST /meteringpoint/{pid}/register`.
+    While the registration is under way (INIT, PENDING, APPROVED) the field shows the stored day read only
+    („Aktiv ab (beantragt)“) and a resend sends no `from`. A reload of the members keeps a changed day.
+    The unused calendar remnant of the page is removed.
+  - Meter details: an active metering point whose „Aktiv ab“ is still ahead shows „Zählpunkt aktiv ab 01.12.2026“
+    instead of „Zählpunkt aktiv“ (the grid operator can report the activation days before; EEG Perg, 28.11.2026).
+    Text only: it stays active and green; energy data and the billing check count from „Aktiv ab“ as before.
+  - **Needs eegfaktura-backend with the registration window** (`GET /meteringpoint/registration-window`, `from` of
+    `register` evaluated, `registeredSince` kept on `create`, bounds checked): deploy the backend first. With an
+    older backend the window request fails, the calendar has no upper bound, and nothing checks it.
+- **Member list, billing: hint when the mails went out with the default text** (platform#280). When billing could not
+  use the community's own text of the mail „Rechnung / Gutschrift“ and sent the default text, an orange line below the
+  send button of the sent run says „Beim Versand konnte euer eigener Mailtext nicht verwendet werden, die Mails gingen
+  mit dem Standardtext hinaus. Bitte den Text „Rechnung / Gutschrift“ unter „E-Mail-Texte“ auf der Seite eurer
+  Gemeinschaft prüfen.“ It shows right after the send (the run is reloaded once, as before) and whenever the run is
+  opened again; only for a run with the mail status „SENT“. Before, billing noted it only in the run's internal mail
+  protocol. Needs eegfaktura-billing with the run field `mailTemplateFallback`; with an
+  older billing the field is missing and no hint shows.
+
+### Changed
+- **Energy report and dashboard charts load again only when their request changes** (performance). For a large
+  community the energy report takes several seconds. It loaded again on every change of a member or metering point
+  (name, participation factor, tariff, …), and the dashboard charts did as well. The report now loads again only when
+  the community, the period, the metering points (added, removed, direction, active range) or the ZVT time windows of
+  their tariffs change; the dashboard charts when the community, the period or the metering points change. A refresh
+  and „Erneut versuchen“ load as before. Selecting the same period again or editing member data no longer loads the
+  report again: energy data that arrived meanwhile shows after a refresh or a period change.
+- **Cache headers from Caddy** (performance). Scripts and style sheets of the build (`/assets/<name>-<hash>.js|css`)
+  are sent with `Cache-Control: public, max-age=31536000, immutable`; the browser loads them once per release.
+  Everything else is sent with `Cache-Control: no-cache`: `manifest.json` and the unhashed icons and images under
+  `/assets` are revalidated (304 if unchanged); `index.html`, the SPA routes and `/config/keycloak-config.json` are
+  small and loaded again on every visit (they are rendered as templates, so they carry no ETag). A missing file under
+  `/assets` stays a 404 (no `index.html` fallback there).
+
+### Fixed
+- **„Mitglied seit“ of a new member was the day before when the form was opened shortly after midnight**
+  (web 261128-mm5). The default „today“ was a `Date`, which goes out as UTC: between 00:00 and 01:00 (02:00 in
+  summer) that is the day before, and the backend keeps the date part. The default is now the local day as
+  `YYYY-MM-DD`.
+- **A date chosen with the form date picker went to the backend as the day before** (web 261128-mm5; „Mitglied seit“
+  when creating a member, „Aktiv ab“ of a metering point). The picker put a `Date` of local midnight into the form, which serialises
+  as the UTC time of the day before („01.01.2027“ went out as `2026-12-31T23:00:00.000Z`), and the backend keeps the
+  date part. A day picked in the calendar usually kept the time of the shown date and was right; a typed day was
+  one day early. The picker now writes the day as `YYYY-MM-DD`, as the other date pickers since 1.0.13.
+- **Member list: metering points with „Anmeldung gesendet“ (INIT) and „Zustimmung erteilt“ (APPROVED) are orange**
+  like the other states of a registration under way (platform#277). They were red. Red now means rejected, revoked
+  or invalid only, also for a member whose registration is still pending (such a metering point used to be orange).
+- **EEG page: „Netzbetreiber-ID“ and „Netzbetreiber-Name“ are read only for non-admins**, like the other fields of the
+  page (platform#281). They could be typed into, but the backend rejected the change, so nothing was saved.
+- **„Registrieren“ only with a metering point** (platform#278). With a metering point typed in but not added, the
+  member is not registered and an orange hint „Der Zählpunkt ist noch nicht hinzugefügt. Bitte zuerst „Hinzufügen“
+  (bzw. „Übernehmen“) klicken oder die Eingabe mit „Abbrechen“ verwerfen.“ shows instead; before, the member was
+  created without that metering point and was missing from the default view of the member list. Without any
+  metering point the page refuses too, with „Zuerst einen Zählpunkt hinzufügen.“, as its hint „Jedes Mitglied benötigt
+  mindestens einen Zählpunkt.“ says (decided 28.11.2026); before, such a member was created. Only this page changes:
+  the master data import and adding or removing metering points of an existing member work as before.
+- **Process history: the last day of the range is complete on the autumn DST day** (pre-existing, web 261128-mm1,
+  found in the review of backend#173). The page asked the backend for the range up to the last day + 24 hours. The
+  day the clocks go back has 25 hours, so a range ending on that day (e.g. 25.10.2026) stopped on the same day, and
+  all messages of that day were missing. The end is now 00:00 of the following calendar day; other days are
+  unchanged.
+- **Process history: a message without response data no longer empties the list** (pre-existing, web 261128-mm2,
+  found in the review of #313). The backend leaves `responseData` out of a message when it is empty. The page read it
+  without a check for answers, rejections and revocations, so one such message threw, and the whole list of the
+  process stayed empty. Such a message now counts as one without entries (no metering point, response code „-“);
+  the other entries show.
+- **Members active in a period: a period ending on the autumn DST day ends at 00:00 of the next day** (pre-existing,
+  web 261128-mm3, found in the review of #313). The filter of the members and metering points active in a period
+  (member list, reports, export) compared with the last day + 24 hours, which stays on the same day when that day
+  has 25 hours (e.g. a month ending on 31.10.2027). It now uses 00:00 of the following calendar day, like the process
+  history. The dates from the backend are read as 00:00 UTC, so with them the result does not change; only dates set
+  in local time in the page could fall into the missing hour.
+
+## [1.30.0] – 2026-11-28
+
+### Changed
+- **SEPA files in the ISO 20022 version 2019** (platform#270). Direct debits (CORE and B2B) are written as
+  `pain.008.001.08` instead of `pain.008.001.02`, and credit transfers as `pain.001.001.09` instead of `pain.001.001.03`.
+  A Sparkasse had warned that the 2009 version no longer meets current requirements. In the file, the bank code is
+  now written as `BICFI` instead of `BIC`, and the execution date of a transfer as `ReqdExctnDt/Dt`. Content does not
+  change: the files still carry no postal address, which is allowed within the EEA. Banks that accept only the
+  2009 version reject the new files.
+- **SEPA direct debits: two details the EPC guidelines ask for** (self-review of platform#270, present before). The
+  creditor identifier names its scheme (`SchmeNm/Prtry` = `SEPA`), and the direct debit carries the service level
+  `SEPA` (`PmtTpInf/SvcLvl`), as the credit transfer already did. Both are optional in the ISO schema; a bank that
+  checks the stricter EPC rules no longer has a reason to reject the file.
+
+## [1.29.0] – 2026-11-25
+
+## [1.28.1] – 2026-11-25
+
+### Added
+- **Side menu: „Handbuch“** above „Info“ opens the user guide (eegfaktura.github.io/eegfaktura-user-guide) in a new tab,
+  for every user (support request 25.11.2026). The address lives in one place (`src/util/UserGuide.util.ts`); the help
+  link of the settlement interval dialog uses it as well.
+
+## [1.28.0] – 2026-11-25
+
+### Changed
+- **Deleting a tariff while the support runs a bulk change of the community** (backend 409, code 4003,
+  eegfaktura-backend#165, platform#267): a yellow hint „Gerade läuft eine Massenänderung für diese Gemeinschaft. Bitte in
+  ein paar Minuten erneut versuchen.“ instead of the raw key with „Bitte kontaktieren Sie Ihren Administrator“.
+- **Adding a metering point to an existing member: participation factor prefilled with 100 %**, as when the member
+  is registered. It used to start empty. The value can still be changed before „Registrieren“.
+
+### Fixed
+- **Adding a metering point: „Registrieren“ stayed grey when the address was typed by hand** (support 25.11.2026). It
+  turned active only after „Adresse vom Besitzer übernehmen“. The form validated only when a field was left, and the
+  shared input does not report that (since April 2024); it now validates on every change, as the edit form of a
+  metering point does (error messages show while typing). The button is enabled once all required fields are valid
+  (in a community with static allocation also the allocation factor).
+
+## [1.27.0] – 2026-11-19
+
+### Added
+- **Member list: sort by energy** (platform#259, decided 14.11.2026 with @hargei). The sort menu has „Energiemenge
+  (größte zuerst)“ and „Energiemenge (kleinste zuerst)“, by the kWh of the selected period that the metering point
+  cards show outside the billing view (consumer: drawn from the community, producer: fed into it); in the billing view
+  the cards show € and the order stays by kWh. They are greyed out with a hint until „Nur Erzeuger“ or „Nur
+  Verbraucher“ is chosen, and not offered in „Nur Mitglieder“. In „Nur Zählpunkte“ the metering points are sorted
+  across all members; with members shown, and in the billing view (one € sum per member), members by the sum of their
+  shown metering points and these within the member. A metering point without energy in the period counts as 0 kWh.
+  „Mitglieder mit nötiger Aktion oben“ still applies, judged by the shown metering points. While the energy sort is
+  not available the list uses the member number; the choice is kept (also when the menu is applied unchanged) and
+  applies again once a direction is chosen. Web only, no backend change.
+
+## [1.26.0] – 2026-11-16
+
+### Added
+- **Joining fee: text on the invoice** (platform#260). The section „Einmalige Beitrittsgebühr“ of the tariff dialog
+  has the new field „Bezeichnung auf der Rechnung“ (at most 80 characters), filled with „Beitrittsgebühr“ for
+  existing and new tariffs, so the dialog shows what the invoice prints. With a joining fee above 0 the text is
+  required; only characters the invoice PDF prints are accepted (Windows-1252: letters with umlauts and accents,
+  digits, punctuation such as – „ “ €; no emoji). Needs eegfaktura-backend with the tariff field `joiningFeeText` and
+  eegfaktura-billing that prints it (deploy both before web). With an older backend the field shows
+  „Beitrittsgebühr“ and saving works, but a changed text is not stored. The app itself keeps the term
+  „Beitrittsgebühr“ (tariff card, member, export).
+
+## [1.25.1] – 2026-11-14
+
+### Changed
+- **Dashboard charts: the half-year list is grouped** (platform#258, user decision 14.11.2026): first the calendar
+  half years, then summer and winter („Apr-Sep“, „Okt-Mär“), each newest first. Before, both were mixed by their
+  first month.
+
+## [1.25.0] – 2026-11-14
+
+### Added
+- **Dashboard charts: summer and winter as period** (platform#258). In the period popover of „Lastverlauf“ and
+  „Tagesverlauf“ the list „Halbjahr“ also offers summer (01.04.–30.09., „Apr-Sep 2026“) and winter (01.10.–31.03.
+  across the year end, „Okt 2026-Mär 2027“), sorted with the calendar half years by their first month, newest first;
+  only the seasons that overlap the energy data. Both charts already query the energystore by start and end, so the
+  energystore is unchanged. The member list and the overview keep their periods (billing intervals).
+
+### Changed
+- Dependabot (Docker base images): no more major updates (legacy system, replaced by v3 in the medium term; majors
+  only for security reasons, decision 23.10.2026), patch and minor updates come in one weekly grouped PR, new versions
+  only after a 7-day cooldown. Security updates for the language ecosystems are unaffected.
+
+- **„Aktiv seit“ of a metering point is now „Aktiv ab“** (platform#257), also in the member list sort „Aktiv ab
+  (neueste zuerst)“ (was „Aktiviert seit“). „seit“ reads wrong for a date in the future, which is common when a metering
+  point is added. Text only; the field and its value are unchanged.
+
+### Fixed
+- **Pasting into „Zählpunkt“ and „Telefon“ inserted RTF instead of the text** (`{\rtf1\ansi…`, platform#256). Both
+  fields took the first item of the clipboard, which is RTF or HTML when copying from a PDF viewer or Word, depending
+  on the browser. „Zählpunkt“ now takes the plain text; spaces, `-` and `_` are still removed, the cleaned number is
+  validated again, and a clipboard without text (an image, a file) no longer empties the field. „Telefon“ has no
+  paste handling of its own any more: the browser pastes the plain text at the cursor, as in every other field (before,
+  the pasted text replaced the whole number, also in read-only fields).
+- **„Datenfreigabe aufheben“: the optional „Begründung“ reaches the grid operator** (revoke reason, 2026-10-30). The
+  field was never read: the request always went out without a reason. It is now sent as `reason`, cleaned as the
+  backend cleans it (format characters such as soft hyphens and zero-width spaces and characters XML does not allow are
+  dropped, control characters and runs of white space become one space, ends trimmed; blank is not sent).
+  A counter under the field counts the cleaned text in characters (as the backend and CMRevoke count them) up to 50;
+  above 50 „Höchstens 50 Zeichen.“ appears and „Anfordern“ stays disabled. A hint says that the reason goes to the grid
+  operator and is stored in the history (user decision 2026-10-30) and asks not to enter personal data. The
+  confirmation names the reason. Needs eegfaktura/eegfaktura-backend#127 (reads `reason`; an older backend ignores the
+  field) and eegfaktura/eegfaktura-eda-xp#59 (ReasonKey 0 + Reason); deploy order eda-xp → backend → web.
+  When the backend refuses a revoke (codes 5011 reason too long, 5012 a metering point of another member or without
+  grid operator, 5013 a metering point without active consent of the member, 5014 no consent end), the error shows the
+  backend's German text instead of a raw key `E_<code>_…`.
+
+## [1.24.0] – 2026-11-11
+
+### Changed
+- **Peer-to-peer and self-supply: all billing functions, a preview only** (platform#255, decision 11.11.2026): web no
+  longer hides billing for communities of type P2P or EVA (hidden since platform#229). Tariffs (menu, page, member and
+  metering point), the billing switch with preview, the totals, „Meine Rechnungen“, joining fee, direct debit, the
+  creditor ID, the settlement interval, the billing settings and the billing mail texts are there as for any
+  community. After a preview, instead of „ABRECHNUNG DURCHFÜHREN“ the member list says „Bei Peer-to-Peer und
+  Eigenversorgung erstellt eegFaktura nur eine Vorschau, keine endgültige Abrechnung.“; billing refuses a final run
+  for them as well. The tariffs load for every community again.
 
 ## [1.23.1] – 2026-11-10
 

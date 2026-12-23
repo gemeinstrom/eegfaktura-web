@@ -3,6 +3,9 @@ import {ReactNode} from "react";
 import EnergyRequestSummaryComponent from "../components/notification/EnergyRequestSummary.component";
 import {DATA_DELAY_HINT, EnergyRequestSummary} from "../components/notification/EnergyRequestSummary.functions";
 import {PARTFACT_WINDOW_TEXT} from "./PartFactWindow.util";
+import MailReportComponent from "../components/notification/MailReport.component";
+import {MAIL_REPORT_PROCESS} from "../components/notification/MailReport.functions";
+import {MailReport} from "../models/eeg.model";
 
 
 export function buildNotificationText(type: string, process: string, notification: object): ReactNode {
@@ -28,6 +31,11 @@ export function buildNotificationText(type: string, process: string, notificatio
             angenommen.<br/><small>{DATA_DELAY_HINT}</small></p>
         case 'ABLEHNUNG_ECON':
           return <p>Für die Zählpunkte <strong>{n.message.meteringPoint}</strong> wurde die <strong><u>Online-Registrierung</u></strong> abgelehnt. ({n.message.responseCode})</p>
+        case 'ABLEHNUNG_ECOF':
+          return <p>Für die Zählpunkte <strong>{n.message.meteringPoint}</strong> wurde die <strong><u>Anmeldung</u></strong> abgelehnt.{reasonSuffix(n.message.responseCode)}</p>
+        case 'ABBRUCH_ECON':
+        case 'ABBRUCH_ECOF':
+          return <p>Die <strong><u>Anmeldung</u></strong> der Zählpunkte <strong>{n.message.meteringPoint}</strong> wurde <strong><u>abgebrochen</u></strong>.{reasonSuffix(n.message.responseCode)}</p>
         case 'ABSCHLUSS_ECON':
           return <p>Die Zählpunkte <strong>{n.message.meteringPoint}</strong> wurden vom Netzbetreiber in <strong><u>deine
             EEG aufgenommen.</u></strong></p>
@@ -84,6 +92,8 @@ export function buildNotificationText(type: string, process: string, notificatio
       }
       break
     }
+    case MAIL_REPORT_PROCESS:
+      return <MailReportComponent report={notification as MailReport}/>
     case "EXCEL_IMPORT": {
       const n = notification as EegNotification
       const hints = n.message?.logMessages ?? []

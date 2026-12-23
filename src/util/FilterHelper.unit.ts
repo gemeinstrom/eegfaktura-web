@@ -1,7 +1,8 @@
 import {EegParticipant} from "../models/members.model";
-import {EnergyMeta} from "../models/energy.model";
+import {EnergyMeta, MeterReport} from "../models/energy.model";
 import {Metering} from "../models/meteringpoint.model";
 import moment from "moment";
+import {startOfNextDay} from "./Helper.util";
 
 /**
  * A rejected, invalid or revoked registration needs action (register again or archive). The member list shows such a
@@ -9,6 +10,17 @@ import moment from "moment";
  */
 export const hasOpenProblem = (m: Metering) =>
   m.processState === 'REJECTED' || m.processState === 'INVALID' || m.processState === 'REVOKED'
+
+/**
+ * The participation window of a metering point as the energy report requests it; the energystore echoes from/until,
+ * and billing finds an entry only by these exact numbers. Needs m.participantState.
+ */
+export const meterWindow = (m: Metering): Pick<MeterReport, 'meterId' | 'meterDir' | 'from' | 'until'> => ({
+  meterId: m.meteringPoint,
+  meterDir: m.direction,
+  from: new Date(m.participantState.activeSince).getTime(),
+  until: new Date(m.participantState.inactiveSince).getTime(),
+})
 
 /**
  * filter active participant for a particular period (start to end). A active Participants has metering points with status ACTIVE or INACTIVE.
@@ -21,7 +33,7 @@ export const hasOpenProblem = (m: Metering) =>
  */
 export const filterActiveParticipantAndMeter = (participants: EegParticipant[], start: Date, end: Date) => {
   return participants.map(p => {
-    const endDate = end.getTime() + (24*60*60*1000);
+    const endDate = startOfNextDay(end);
     return {
       ...p, meters: p.meters.filter(m =>
         (m.participantState
@@ -30,7 +42,7 @@ export const filterActiveParticipantAndMeter = (participants: EegParticipant[], 
           : true) || (m.status !== 'ACTIVE' && m.status !== 'INACTIVE')
       )
     } as EegParticipant
-  })/*.filter(p => p.meters.length > 0)*/
+  })
 }
 
 export const filterActiveMeter = <T extends Record<string, EnergyMeta>>(meta: T, m: Metering, start: moment.Moment, end: moment.Moment) => {

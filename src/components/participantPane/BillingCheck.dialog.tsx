@@ -1,4 +1,6 @@
 import React, {FC, useEffect, useState} from "react";
+import {TFunction} from "i18next";
+import {useTranslation} from "react-i18next";
 import {
   IonAccordion,
   IonAccordionGroup,
@@ -22,7 +24,7 @@ import {formatDate, formatDateTime} from "../../util/DateFormat.util";
 import {EegParticipant} from "../../models/members.model";
 import {ActiveTenant, EegTariff} from "../../models/eeg.model";
 import {SelectedPeriod} from "../../models/energy.model";
-import {getPeriodDates} from "../../util/FilterHelper";
+import {periodRange} from "../../util/Helper.util";
 import {Api} from "../../service";
 import {
   activeMetersInPeriod,
@@ -32,6 +34,7 @@ import {
   CheckStatus,
   evaluateBillingChecks,
   formatDayRanges,
+  GapValueFinding,
   IncompleteMeter,
   L3Finding,
   kWhDiff,
@@ -55,6 +58,9 @@ const meterLabel = (m: CheckedMeter) =>
 
 export const l3Text = (f: L3Finding) => `${meterLabel(f.meter)}: L3-Werte (${formatDayRanges([...f.days].sort())})`
 
+export const gapValueText = (t: TFunction, f: GapValueFinding) =>
+  t("supplyGapCheck.finding", {meter: meterLabel(f.meter), days: formatDayRanges(f.days)})
+
 export const incompleteText = (m: IncompleteMeter) => {
   if (m.firstData === null || m.lastData === null) {
     return `${meterLabel(m.meter)}: keine Energiedaten`
@@ -71,7 +77,7 @@ export const incompleteText = (m: IncompleteMeter) => {
 }
 
 const hasWarning = (o: BillingCheckOverview) =>
-  [o.tariff.status, o.l3.status, o.balance.status, o.completeness.status].includes('WARNING')
+  [o.tariff.status, o.l3.status, o.balance.status, o.completeness.status, o.gapValues.status].includes('WARNING')
 
 const CheckRow: FC<{ title: string, status: CheckStatus, text: string, details?: string[] }> = ({title, status, text, details}) => {
   const s = statusIcon[status]
@@ -107,8 +113,9 @@ export const BillingCheckDialog: FC<{
   rates: Record<string, EegTariff>,
   onDismiss: (data?: any, role?: string) => void,
 }> = ({mode, tenant, period, participants, rates, onDismiss}) => {
+  const {t} = useTranslation()
   const [overview, setOverview] = useState<BillingCheckOverview | undefined>()
-  const [start, end] = getPeriodDates(period) as [Date, Date]
+  const [start, end] = periodRange(period)
 
   useEffect(() => {
     const meters = activeMetersInPeriod(participants, start, end)
@@ -184,6 +191,16 @@ export const BillingCheckDialog: FC<{
                 ? "Alle Zählpunkte haben Energiedaten für ihren aktiven Zeitraum."
                 : `${overview.completeness.incomplete.length} Zählpunkt(e) mit unvollständigen Energiedaten.`)}
               details={overview.completeness.incomplete.map(incompleteText)}
+            />
+            <CheckRow
+              title={t("supplyGapCheck.row_title")}
+              status={overview.gapValues.status}
+              text={overview.gapValues.reason ?? (overview.gapValues.status === 'NOT_CHECKED'
+                ? t("supplyGapCheck.not_checked")
+                : overview.gapValues.findings.length > 0
+                  ? t("supplyGapCheck.row_findings", {count: overview.gapValues.findings.length})
+                  : t("supplyGapCheck.row_none"))}
+              details={overview.gapValues.findings.map(f => gapValueText(t, f))}
             />
           </IonList>
         )}

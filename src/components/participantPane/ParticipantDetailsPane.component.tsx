@@ -1,17 +1,23 @@
-import React, {FC,  useState} from "react";
+import React, {FC, useMemo, useState} from "react";
 import {EegParticipant} from "../../models/members.model";
 import cn from "classnames";
 
 import "./ParticipantDetailsPane.compoenent.css"
 import {
-  IonButton, IonButtons, IonCard, IonChip,
+  IonButton,
+  IonButtons,
+  IonCard,
+  IonChip,
   IonIcon,
   IonItem,
   IonLabel,
   IonTitle,
   IonToggle,
-  IonToolbar, useIonAlert, useIonModal, useIonToast
+  IonToolbar,
+  useIonAlert,
+  useIonModal
 } from "@ionic/react";
+import {useToasts} from "../../store/hook/useToasts";
 import {
   caretForwardOutline,
   documentTextOutline,
@@ -42,53 +48,19 @@ import MeterChartComponent from "./MeterChart.component";
 import {Api} from "../../service";
 import {uploadActivationDocuments} from "./ParticipantPane.functions";
 import {useLocale} from "../../store/hook/useLocale";
-import {useAccessGroups, useHasBilling, useTenant} from "../../store/hook/Eeg.provider";
+import {useAccessGroups, useTenant} from "../../store/hook/Eeg.provider";
 import {useMoveMeteringPointHook} from "../../store/hook/MoveMeteringPoint.hook";
 import moment from "moment";
 import {formatDate} from "../../util/DateFormat.util";
 import {useDeleteParticipantMutation} from "../../store/participant/api";
-import {deleteParticipantErrTxt} from "../../service/error.text";
+import {deleteParticipantErrTxt, withReason} from "../../service/error.text";
 import {useConfirm} from "../core/useConfirm";
-import {processStateText} from "./meterStatusText";
+import {meterActiveText, processStateText} from "./meterStatusText";
 import {useLeaveUnsaved} from "../../store/hook/ParticipantProvider";
 
 type DynamicComponentKey = "memberForm" | "meterForm" | "documentForm" | "invoiceForm" | "participantDocumentForm"
 
-// interface ParticipantDetailsPaneProps {
-//   activePeriod: SelectedPeriod | undefined;
-// }
-//
-// type NonNullable<T> = Exclude<T, null | undefined>;
 
-// const MoveParticipantModel: FC<{meter: Metering, participants: EegParticipant[]}> = ({meter, participants}) => {
-//   const {control} = useForm<Metering>({defaultValues: meter})
-//   return (
-//     <IonPage>
-//       {/*<IonCard>*/}
-//         <IonCardHeader>Zählpunkt verschieben</IonCardHeader>
-//         <IonCardContent>
-//           <BasicSelectComponent control={control} name="participantId"
-//                                 options={participants.sort((a,b) => a.lastname.localeCompare(b.lastname)).map((p) => {
-//             return {value: p.id, label: JoinStrings(" ", "-", p.participantNumber, p.lastname, p.firstname)}
-//           })} label={"Verschieben zu"} />
-//           <div style={{padding: "25px"}}>
-//           <p style={{paddingBottom: "20px"}}>
-//             Wenn ein Zählpunkt innerhalb Ihrer Gemeinschaft auf ein anderes Mitglied übertragen wird,
-//             ändert sich ab diesem Zeitpunkt die Zuordnung für die Abrechnung. Bitte beachten Sie,
-//             dass eine Übertragung innerhalb eines Abrechnungszeitraums Auswirkungen auf spätere Abrechnungen haben kann.
-//             Der gesamte Verbrauch des Zählpunkts wird dem Mitglied in Rechnung gestellt, dem er zu diesem Zeitpunkt zugeordnet ist.
-//           </p>
-//           <p>Alle bisher ausgestellten Rechnungen werden nicht verschoben.</p>
-//           </div>
-//         </IonCardContent>
-//       {/*</IonCard>*/}
-//       <IonFooter>
-//         <IonButton onClick={() => dism}>Abbrechen</IonButton>
-//         <IonButton>Verschieben</IonButton>
-//       </IonFooter>
-//     </IonPage>
-//   )
-// }
 
 const ParticipantDetailsPaneComponent: FC = () => {
 
@@ -99,7 +71,11 @@ const ParticipantDetailsPaneComponent: FC = () => {
   const tenant = useTenant()
   const rates = useAppSelector(ratesSelector);
   const activePeriod = useAppSelector(selectedPeriodSelector);
-  const report = useAppSelector(meteringInterReportSelectorV2(selectedParticipant?.id, selectedMeter?.meteringPoint))
+  // one selector per participant and metering point: a new one on every render would hand the chart a new report
+  // object each time, and the chart would drop the period chosen in it (platform#288)
+  const reportSelector = useMemo(() => meteringInterReportSelectorV2(selectedParticipant?.id, selectedMeter?.meteringPoint),
+    [selectedParticipant?.id, selectedMeter?.meteringPoint])
+  const report = useAppSelector(reportSelector)
 
   const [activeMenu, setActiveMenuState] = useState<DynamicComponentKey>("meterForm")
   // another tab replaces the member or metering point form: ask first while it holds failed or invalid changes
@@ -110,14 +86,12 @@ const ParticipantDetailsPaneComponent: FC = () => {
   }
 
   const {isAdmin} = useAccessGroups()
-  const billing = useHasBilling()
-  // const [moveMeterModal] = useIonModal(MoveParticipantModel, {meter: selectedMeter, participants: participantsSelector1(store.getState())});
   const {showMoveMeteringModal} = useMoveMeteringPointHook(selectedMeter!,
     allParticipantsSelector(store.getState()), (name: string, value: string, event?: any) => {
       dispatcher(moveMeteringPoint({tenant: tenant.tenant, sParticipantId: selectedParticipant!.id, dParticipantId: value, meter: selectedMeter!}))
     });
 
-  const [toaster] = useIonToast();
+  const toasts = useToasts();
   const [participantAlert] = useIonAlert();
   const confirm = useConfirm()
 
@@ -128,7 +102,7 @@ const ParticipantDetailsPaneComponent: FC = () => {
 
   const isGenerator = () => selectedMeter?.direction === 'GENERATION';
 
-  const meterInvalidCodes = [56, 57, 76, 104, 156, 157, 158, 159, 172, 173, 177, 181, 184, 185, 196]
+  const meterInvalidCodes = [56, 57, 76, 104, 156, 157, 158, 159, 172, 173, 177, 181, 184, 185, 196, 203, 204]
 
   const [deleteParticipant] = useDeleteParticipantMutation()
 
@@ -164,7 +138,7 @@ const ParticipantDetailsPaneComponent: FC = () => {
       case "meterForm":
         return selectedMeter ? <MeterFormComponent key={selectedMeter.meteringPoint} meteringPoint={selectedMeter}/> : <></>
       case "invoiceForm":
-        return selectedParticipant && billing ?
+        return selectedParticipant ?
           <InvoiceDocumentComponent tenant={tenant!.tenant} participant={selectedParticipant}/> : <></>
       case "documentForm":
         return selectedParticipant ?
@@ -174,13 +148,7 @@ const ParticipantDetailsPaneComponent: FC = () => {
     }
   }
 
-  const presentToast = (message: string) => {
-    toaster({
-      message: message,
-      duration: 3500,
-      position: 'bottom'
-    });
-  };
+  const presentToast = (message: string) => toasts.info(message, 3500)
 
   function onWillDismiss(participant: EegParticipant, meters: Metering[], ev: CustomEvent<OverlayEventDetail<FormData>>) {
 
@@ -189,7 +157,7 @@ const ParticipantDetailsPaneComponent: FC = () => {
       uploadActivationDocuments(f => Api.fileService.uploadContractDocuments(tenant!.tenant, participant.id, f), files)
         .then((uploadWarning) => {
           if (uploadWarning) {
-            toaster({message: uploadWarning, duration: 8000, position: 'top', color: "warning"})
+            toasts.warning(uploadWarning, 8000, {position: 'top'})
           }
           return dispatcher(confirmParticipant(
             {tenant: tenant!.tenant,
@@ -198,14 +166,15 @@ const ParticipantDetailsPaneComponent: FC = () => {
             })).unwrap()
         })
         .then((value) => presentToast(`${value.firstname} ist nun Mitglied deiner EEG. Ein Infomail wurde an ${value.contact.email} gesendet.`))
-        .catch(() => presentToast('Mitglied konnte nicht aktiviert werden.'))
+        // with the backend's reason, e.g. a requested day beyond 30 working days (platform#272)
+        .catch((e) => presentToast(withReason('Mitglied konnte nicht aktiviert werden.', e?.message)))
     }
   }
 
   const meterStatusText = (meter: Metering) => {
     return (
       <div>
-        <span>{processStateText(t, meter.processState)}</span>
+        <span>{processStateText(t, meter.processState, meter.statusCode)}</span>
         {hasStatusCode(meter) && <span> <strong>{t(`meter.status_code_${meter.statusCode}`)}</strong></span>}
       </div>
     )
@@ -227,15 +196,12 @@ const ParticipantDetailsPaneComponent: FC = () => {
 
     return (
       <div>
-        {/*<p>*/}
-        {/*  <span>{t(`meter.status_text_${meter.status}`)}</span>*/}
-        {/*</p>*/}
         <p>{inaktiveMsg()}</p>
       </div>
     )
   }
 
-  const failedToast = (message: string) => toaster({message, duration: 4500, color: "danger"})
+  const failedToast = (message: string) => toasts.error(message, 4500)
 
   const onRemoveMeteringPoint = () => {
     if (selectedMeter && selectedParticipant) {
@@ -273,11 +239,7 @@ const ParticipantDetailsPaneComponent: FC = () => {
           dispatcher(archiveParticipant({participant: sp, tenant: tenant!.tenant}))
             .unwrap()
             .catch(() => {
-              toaster({
-                message: 'Mitglied konnte nicht gelöscht werden. Bitte kontaktieren Sie Ihren Administrator.',
-                duration: 4500,
-                color: "danger"
-              })
+              toasts.error('Mitglied konnte nicht gelöscht werden. Bitte kontaktieren Sie Ihren Administrator.', 4500)
             })
         }
       },
@@ -328,15 +290,6 @@ const ParticipantDetailsPaneComponent: FC = () => {
           {!isValidEmailList(selectedParticipant.contact?.email) &&
             <IonChip color="danger">E-Mail ungültig</IonChip>
           }
-          {/*<div style={{minWidth: "240px"}}>*/}
-          {/*  <IonItem button lines="none" style={{fontSize: "12px", marginRight: "60px"}}*/}
-          {/*           className={"participant-header"}*/}
-          {/*           onClick={() => archive(selectedParticipant)}>*/}
-          {/*    <IonIcon icon={trashBin} slot="start"*/}
-          {/*             style={{marginRight: "10px", fontSize: "16px"}}></IonIcon>*/}
-          {/*    <IonLabel>Benutzer archivieren</IonLabel>*/}
-          {/*  </IonItem>*/}
-          {/*</div>*/}
         </div>
         <div style={{display: "flex", flexDirection: "row", height: "100%"}}>
           <div style={{display: "flex", flexDirection: "column", width: "50%"}}>
@@ -382,8 +335,7 @@ const ParticipantDetailsPaneComponent: FC = () => {
                   </div>
                 </IonItem>
               </div>
-              {/* no invoices without billing (P2P, EVA; platform#229) */}
-              {billing && <div>
+              <div>
                 <IonItem button lines="full"
                          className={cn("eeg-item-box", {"selected": activeMenu === "invoiceForm"})}
                          onClick={() => setActiveMenu("invoiceForm")}>
@@ -392,7 +344,7 @@ const ParticipantDetailsPaneComponent: FC = () => {
                     <div className={"detail-header"}>Meine Rechnungen</div>
                   </IonLabel>
                 </IonItem>
-              </div>}
+              </div>
               <div>
                 <IonItem lines="full" className={"eeg-item-box"}>
                   <IonIcon icon={eegShieldCrown} slot="start"></IonIcon>
@@ -412,7 +364,7 @@ const ParticipantDetailsPaneComponent: FC = () => {
                   <div className="ion-padding" slot="content" key={selectedMeter.meteringPoint}>
                     <IonToolbar color="primary">
                       <IonTitle>{formatMeteringPointString(selectedMeter.meteringPoint)}</IonTitle>
-                      {isAdmin() && <IonButtons slot="end">
+                      {isAdmin && <IonButtons slot="end">
                         <IonButton fill="clear" onClick={() => showMoveMeteringModal()}>
                           <IonIcon icon={moveOutline} size="small"/>
                         </IonButton>
@@ -432,13 +384,16 @@ const ParticipantDetailsPaneComponent: FC = () => {
                       <IonIcon icon={caretForwardOutline} slot="start"></IonIcon>
                       <div>
                         <div
-                          className={"detail-header"}>{`Zählpunkt ${selectedMeter.processState === "ACTIVE" ? "aktiv" : "inaktiv"}`}</div>
+                          className={"detail-header"}>{meterActiveText(selectedMeter)}</div>
                       </div>
                       <IonToggle slot="end" checked={selectedMeter.processState === "ACTIVE"}
                                  disabled={true}></IonToggle>
                     </IonItem>
                     {isMeterActive() && report && activePeriod &&
-                        <MeterChartComponent report={report} tenant={tenant!} activePeriod={activePeriod}
+                        // one chart per participation: with an owner change two participants share the metering
+                        // point, and the chart must not keep the other one's periods or requests (platform#288)
+                        <MeterChartComponent key={selectedParticipant.id} report={report} tenant={tenant!}
+                                             activePeriod={activePeriod}
                                              selectedMeter={selectedMeter}
                                              selectedParticipant={selectedParticipant}/>}
                   </div>) :

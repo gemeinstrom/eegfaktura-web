@@ -1,9 +1,9 @@
 import React, {FC, useRef, useState} from "react";
 import {
-  IonButton, IonCol,
+  IonButton, IonCheckbox, IonCol,
   IonContent,
   IonGrid, IonItem,
-  IonLabel,
+  IonLabel, IonNote,
   IonRow,
 } from "@ionic/react";
 import DatePicker from "react-datepicker";
@@ -18,21 +18,28 @@ import {eegBusiness} from "../../eegIcons";
 
 const DatepickerPopover: FC<{
   tenant: string,
-  onDismiss: (type: number, startDate: Date, endDate: Date) => void
+  onDismiss: (type: number, startDate: Date, endDate: Date, withDetails: boolean) => void
 }> = ({tenant, onDismiss}) => {
 
   const [dateRange, setDateRange] = useState<[Date | null, Date | null]>([null, null]);
   const [startDate, endDate] = dateRange;
   const picker = useRef<DatePicker<never, true>>(null)
   const [selectedExportType, setSelectedExportType] = useState(0)
+  // the sheet with the quarter-hour values only when asked for (platform#303)
+  const [withDetails, setWithDetails] = useState(false)
+  // „Export“ without a complete period says why nothing happens; the hint goes once a period is chosen
+  const [exportTried, setExportTried] = useState(false)
+  const missingRange = exportTried && !(startDate && endDate)
 
   const onOk = () => {
     if (selectedExportType === 0) {
       if (startDate && endDate) {
-        onDismiss(selectedExportType, startDate, endDate)
+        onDismiss(selectedExportType, startDate, endDate, withDetails)
+      } else {
+        setExportTried(true)
       }
     } else {
-      onDismiss(selectedExportType, new Date(), new Date())
+      onDismiss(selectedExportType, new Date(), new Date(), false)
     }
   }
 
@@ -56,7 +63,6 @@ const DatepickerPopover: FC<{
                   onChange={(update) => {
                     setDateRange(update);
                   }}
-                  // isClearable={true}
                   customInput={<DateTextInput label="Zeitraum" style={{"--padding-start": "16px"}} onRange={setDateRange}/>}
                   placeholderText="Zeitraum wählen"
                   ref={picker}
@@ -64,6 +70,15 @@ const DatepickerPopover: FC<{
                   {...DATE_PICKER_PROPS}
                   portalId="root-portal"
                 />
+                {missingRange && <IonNote color="danger">Bitte zuerst einen Zeitraum wählen.</IonNote>}
+              </IonCol>
+            </IonRow>
+            <IonRow>
+              <IonCol>
+                <IonCheckbox className="export-details-checkbox" checked={withDetails} labelPlacement="end" justify="start"
+                             onIonChange={e => setWithDetails(e.detail.checked)}>
+                  Mit Viertelstundenwerten
+                </IonCheckbox>
               </IonCol>
             </IonRow>
           </IonGrid>

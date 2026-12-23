@@ -1,5 +1,6 @@
-import React, {FC, useEffect, useRef, useState} from "react";
-import {IonButton, IonContent, IonItem, useIonToast} from "@ionic/react";
+import React, {FC, useMemo, useRef, useState} from "react";
+import {IonButton, IonContent, IonItem} from "@ionic/react";
+import {useToasts} from "../../store/hook/useToasts";
 import InputForm from "../form/InputForm.component";
 import SelectForm from "../form/SelectForm.component";
 import DatePicker from "react-datepicker";
@@ -12,15 +13,14 @@ import {EegParticipant} from "../../models/members.model";
 import CorePageTemplate from "../core/CorePage.template";
 import ProcessHeaderComponent from "./ProcessHeader.component";
 import ProcessContentComponent from "./ProcessContent.component";
-import {BasicSelectComponent, SelectOptions} from "../form/BasicSelect.component";
+import {BasicSelectComponent} from "../form/BasicSelect.component";
 import {Api} from "../../service";
-import {meteringDisplayName, selectedMeters} from "../../util/FilterHelper";
+import {memberOptions, meteringDisplayName, selectedMeters} from "../../util/FilterHelper";
 import {useLocale} from "../../store/hook/useLocale";
-import {JoinStrings} from "../../util/Helper.util";
 import moment from "moment";
 import {useProcessFeedback} from "./useProcessFeedback";
 import {useConfirm} from "../core/useConfirm";
-import {revokeSummary} from "./ProcessConfirm.functions";
+import {cleanRevokeReason, REVOKE_REASON_MAX, revokeReasonLength, revokeSummary} from "./ProcessConfirm.functions";
 
 interface ProcessValues {
   communityId: string | undefined
@@ -50,43 +50,21 @@ const ProcessRevokeMeteringpointComponent: FC<ProcessRevokeMeteringpointComponen
   const {handleSubmit, reset,
     control, watch,
     setValue, formState} = useForm<ProcessValues>({defaultValues: processValues})
-  const [useableMeters, setUsableMeters] = useState<Metering[]>([])
   const [consentEndDate, setConsentEndDate] = useState<Date|null>(null);
   const picker = useRef<DatePicker<never, false>>(null)
-  const [reason, setReason] = useState<string|undefined>()
-  const [meteringPoints, participantId] = watch(['meteringPoints', 'participantId'])
+  const [meteringPoints, participantId, reasonInput] = watch(['meteringPoints', 'participantId', 'reason'])
+  const reasonLength = revokeReasonLength(reasonInput)
 
-  const [toaster] = useIonToast();
+  const toasts = useToasts();
   const confirm = useConfirm()
 
-  const infoToast = (message: string) => {
-    toaster({
-      message: message,
-      duration: 3500,
-      position: "bottom",
-    });
-  };
+  const infoToast = (message: string) => toasts.info(message, 3500)
 
-  const errorToast = (message: string) => {
-    toaster({
-      message: message,
-      duration: 25500,
-      position: "bottom",
-      color: "danger",
-      buttons: [{text: "OK"}],
-    });
-  };
+  const errorToast = (message: string) => toasts.error(message, 25500, {buttons: [{text: "OK"}]})
 
-  useEffect(() => {
-    if (participantId) {
-      const p = participants.find(p=> p.id === participantId)
-      if (p) {
-        setUsableMeters(p.meters)
-      }
-    } else {
-      setUsableMeters([])
-    }
-  }, [participantId])
+  const useableMeters = useMemo(
+    () => (participantId ? participants.find(p => p.id === participantId)?.meters : undefined) ?? [],
+    [participantId, participants])
 
   const onRequest = async (data: ProcessValues) => {
     if (data.participantId && data.meteringPoints && consentEndDate) {
@@ -96,8 +74,10 @@ const ProcessRevokeMeteringpointComponent: FC<ProcessRevokeMeteringpointComponen
         if (meter.filter(m => !(m.consentId && m.consentId.length > 0)).length === 0) {
           // revoking ends the data consent at the grid operator: ask first
           const participantId = data.participantId, endDate = consentEndDate
+          // the optional reason goes to the grid operator (CMRevoke ReasonKey 0 + Reason); empty is not sent
+          const reason = cleanRevokeReason(data.reason) || undefined
           // awaited: the submit stays disabled while the dialog is open and the request runs (no second revoke)
-          if (!await confirm("Datenfreigabe aufheben", revokeSummary(meter, endDate), "Aufheben")) return
+          if (!await confirm("Datenfreigabe aufheben", revokeSummary(meter, endDate, reason), "Aufheben")) return
           return Api.eegService.revokeMeteringPoint(
             eeg.id.toUpperCase(), participantId,
             meter.map(m => {return {meter: m.meteringPoint, direction: m.direction, consentId: m.consentId}}),
@@ -123,15 +103,19 @@ const ProcessRevokeMeteringpointComponent: FC<ProcessRevokeMeteringpointComponen
           <>
             <InputForm name="communityId" label={t("common-info.community-id")} control={control} protectedControl={true}/>
             <BasicSelectComponent control={control} name={"participantId"}
-                                  options={[...participants]
-                                    .sort((a,b) => a.lastname && b.lastname ? a.lastname.localeCompare(b.lastname) : a.firstname.localeCompare(b.firstname))
-                                    .map((p) => {
-              return {value: p.id, label: JoinStrings(" ", " - ", p.participantNumber, (p.lastname ? p.lastname : ""), p.firstname)} as SelectOptions
-            })} label={t("participant")} rules={{required: true}}/>
+                                  options={memberOptions(participants)} label={t("participant")} rules={{required: true}}/>
             <SelectForm control={control} name={"meteringPoints"} options={useableMeters.map((p) => {
               return {key: p.meteringPoint, value: meteringDisplayName(p, t)}
             })} label={t("metering")} selectInterface={"popover"} multiple={true} rules={{required: true}}/>
-            <InputForm name="reason" label={t("process.revokeMeter.reason")} control={control}/>
+            {/* counted after cleaning, as the backend counts it; the native maxlength would count blanks and UTF-16 units */}
+            <InputForm name="reason" label={t("process.revokeMeter.reason")} control={control}
+                       rules={{validate: (v?: string) => revokeReasonLength(v) <= REVOKE_REASON_MAX}}/>
+            <div className="form-element" style={{fontSize: "0.8em", marginTop: "-6px"}}>
+              <span>{t("process.revokeMeter.reason_hint")}</span>{" "}
+              <span data-testid="reason-counter">{reasonLength}/{REVOKE_REASON_MAX}</span>
+              {reasonLength > REVOKE_REASON_MAX &&
+                <div className="error-line">{t("process.revokeMeter.reason_too_long", {max: REVOKE_REASON_MAX})}</div>}
+            </div>
             <div className="form-element">
               <DatePicker
                 selectsRange={false}

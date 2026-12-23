@@ -1,6 +1,6 @@
-import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
+import {beforeEach, describe, expect, it, vi} from "vitest";
 import {act, fireEvent, waitFor} from "@testing-library/react";
-import {renderWithProviders} from "../../test-utils";
+import {renderWithProviders, stubApi} from "../../test-utils";
 
 const toaster = vi.fn()
 const alert = vi.fn()
@@ -8,6 +8,9 @@ vi.mock("@ionic/react", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@ionic/react")>()),
   useIonToast: () => [toaster],
   useIonAlert: () => [alert],
+  // ion-img loads its image in a timer (IntersectionObserver fallback) that fired after jsdom's teardown:
+  // „requestAnimationFrame is not defined“ ended the run with an error now and then. A plain img instead.
+  IonImg: ({src, alt}: {src?: string, alt?: string}) => <img src={src} alt={alt}/>,
 }))
 
 import EegBillingConfigCardComponent from "../../../components/EegBillingConfigCard.component";
@@ -32,17 +35,16 @@ describe("EegBillingConfigCard (261024-ca15)", () => {
     toaster.mockReset()
     alert.mockReset()
     vi.stubGlobal("URL", Object.assign(URL, {createObjectURL: () => "blob:logo"}))
-    Api.eegService = {
+    stubApi({eegService: {
       fetchBillingConfigByTenantId: vi.fn().mockResolvedValue(config),
       getImageBillingConfig: vi.fn().mockResolvedValue(new Blob()),
       updateBillingConfig: vi.fn().mockRejectedValue(new Error("Bad Gateway")),
       deleteImageBillingConfig: vi.fn().mockResolvedValue({...config, headerImageFileDataId: undefined}),
-    } as unknown as typeof Api.eegService
+    } as unknown as typeof Api.eegService})
   })
-  afterEach(() => vi.unstubAllGlobals())
 
   const render = async () => {
-    const eeg = {tenant: "TE100200", isAdmin: () => true, getTenants: () => []} as any
+    const eeg = {tenant: "TE100200", isAdmin: true, getTenants: () => []} as any
     const r = renderWithProviders(<EegContext.Provider value={eeg}><EegBillingConfigCardComponent/></EegContext.Provider>)
     await waitFor(() => expect(r.container.querySelector("form")).toBeTruthy())
     return r
@@ -74,5 +76,44 @@ describe("EegBillingConfigCard (261024-ca15)", () => {
     expect(Api.eegService.deleteImageBillingConfig).not.toHaveBeenCalled()
     await act(async () => alert.mock.lastCall![0].onDidDismiss({detail: {role: "confirm"}}))
     expect(Api.eegService.deleteImageBillingConfig).toHaveBeenCalledTimes(1)
+  })
+
+  it("shows the switches with the defaults of an older billing and saves a click at once (platform#252, #305)", async () => {
+    vi.mocked(Api.eegService.updateBillingConfig).mockImplementation(async (_t: string, c: any) => c)
+    const {container} = await render()
+    const cc = container.querySelector('ion-toggle[data-testid="ccToEeg"]') as HTMLIonToggleElement
+    const phone = container.querySelector('ion-toggle[data-testid="printIssuerPhone"]') as HTMLIonToggleElement
+    expect(cc.checked).toBe(false)
+    expect(phone.checked).toBe(true)
+    expect(container.textContent).toContain("Kopie jeder Rechnungs-/Gutschrift-Mail an die EEG senden")
+    expect(container.textContent).toContain("Telefonnummer der EEG auf Belegen")
+
+    await act(async () => { cc.dispatchEvent(new CustomEvent("ionChange", {detail: {checked: true}})) })
+    await waitFor(() => expect(Api.eegService.updateBillingConfig).toHaveBeenCalledWith("TE100200", {...config, ccToEeg: true}))
+    await waitFor(() => expect(toasts().map(t => t.message)).toContain("Änderung gespeichert"))
+  })
+
+  it("a switch never sends an invalid, unsaved form value (platform#252 review)", async () => {
+    vi.mocked(Api.eegService.updateBillingConfig).mockImplementation(async (_t: string, c: any) => c)
+    const {container} = await render()
+    const length = container.querySelector('ion-input[name="documentNumberSequenceLength"]') as HTMLIonInputElement
+    await act(async () => {
+      length.value = "9"
+      length.dispatchEvent(new CustomEvent("ionInput", {detail: {value: "9"}}))
+    })
+    const cc = container.querySelector('ion-toggle[data-testid="ccToEeg"]') as HTMLIonToggleElement
+    await act(async () => { cc.dispatchEvent(new CustomEvent("ionChange", {detail: {checked: true}})) })
+    await waitFor(() => expect(Api.eegService.updateBillingConfig).toHaveBeenCalledWith("TE100200", {...config, ccToEeg: true}))
+  })
+
+  it("a failed save of a switch puts the switch back to the saved value", async () => {
+    const {container} = await render()
+    const cc = container.querySelector('ion-toggle[data-testid="ccToEeg"]') as HTMLIonToggleElement
+    cc.checked = true  // the click
+    await act(async () => { cc.dispatchEvent(new CustomEvent("ionChange", {detail: {checked: true}})) })
+    await waitFor(() => expect(Api.eegService.updateBillingConfig).toHaveBeenCalled())
+    await waitFor(() => expect(toasts().map(t => t.message)).toContain("Fehler beim Ändern der Abrechnungseinstellungen."))
+    await waitFor(() => expect(cc.checked).toBe(false))
+    expect(toasts().map(t => t.message)).not.toContain("Änderung gespeichert")
   })
 })

@@ -1,4 +1,4 @@
-import React, {FC} from "react";
+import React, {FC, useMemo} from "react";
 import {EegTariff} from "../models/eeg.model";
 import {
   IonButton,
@@ -8,15 +8,20 @@ import {
   IonItem,
   IonLabel,
   IonToolbar,
-  useIonAlert,
-  useIonToast
+  useIonAlert
 } from "@ionic/react";
+import {useToasts} from "../store/hook/useToasts";
 import {trashBin} from "ionicons/icons";
 import RateComponent from "./Rate.component";
 import {useAppDispatch, useAppSelector} from "../store";
 import {archiveRate, ratesSelector, selectedRateSelector, selectRate} from "../store/rate";
 import {Api} from "../service";
-import {hasJoiningFee, joiningFeeVatUnusual, membersNotYetEnergyBilled} from "../util/JoiningFee.util";
+import {
+  DEFAULT_JOINING_FEE_TEXT,
+  hasJoiningFee,
+  joiningFeeVatUnusual,
+  membersNotYetEnergyBilled
+} from "../util/JoiningFee.util";
 import {allParticipantsSelector} from "../store/participant";
 import {FormProvider, useForm} from "react-hook-form";
 import {useTenant} from "../store/hook/Eeg.provider";
@@ -27,6 +32,8 @@ import {useConfirmDiscard, useReportDirty} from "./core/UnsavedChangesGuard.comp
 
 // the error key handleErrors builds from the backend's answer {code: 4002, error: "Tariff is currently used"}
 const TARIFF_IN_USE = "E_4002_Tariff is currently used"
+// 409 {code: 4003, error: "Bulk change is running"}: the support runs a bulk change of the community (platform#267)
+const TARIFF_LOCKED = "E_4003_Bulk change is running"
 
 interface RateDetailPaneComponentProps {
   onSubmit: (data: EegTariff) => void;
@@ -49,13 +56,17 @@ const RateDetailPaneForm: FC<RateDetailPaneComponentProps> = ({onSubmit, submitI
   const {tenant} = useTenant()
 
   const [presentAlert] = useIonAlert();
-  const [showToast] = useIonToast();
+  const toasts = useToasts();
   const confirm = useConfirm();
   const {t: errorT} = useLocale("error");
   const {t} = useLocale("common");
   const rates = useAppSelector(ratesSelector)
 
-  const formMethods = useForm<EegTariff>({defaultValues: selectedTariff, values: selectedTariff, mode: 'all'});
+  // an older backend sends no joiningFeeText (platform#260): show the text the invoice prints instead of an empty,
+  // required field that would block saving
+  const formTariff = useMemo(() => selectedTariff &&
+    {...selectedTariff, joiningFeeText: selectedTariff.joiningFeeText ?? DEFAULT_JOINING_FEE_TEXT}, [selectedTariff])
+  const formMethods = useForm<EegTariff>({defaultValues: formTariff, values: formTariff, mode: 'all'});
   const isDirty = formMethods.formState.isDirty
   const confirmDiscard = useConfirmDiscard()
 
@@ -86,20 +97,12 @@ const RateDetailPaneForm: FC<RateDetailPaneComponentProps> = ({onSubmit, submitI
       dispatcher(archiveRate({rate, tenant: tenant}))
         .unwrap()
         .catch((e) => {
-            // backend code 4002 (backend#106): the tariff is still used, handleErrors translated it already
-            const inUse = errorT(TARIFF_IN_USE)
-            if (e?.message === inUse) {
-              showToast({
-                message: inUse,
-                duration: 4500,
-                color: "warning"
-              })
+            // backend code 4002 (backend#106, still used) or 4003 (bulk change running): handleErrors translated it already
+            const expected = [errorT(TARIFF_IN_USE), errorT(TARIFF_LOCKED)]
+            if (expected.includes(e?.message)) {
+              toasts.warning(e.message, 4500)
             } else {
-              showToast({
-                message: 'Tarif konnte nicht gelöscht werden. Bitte kontaktieren Sie Ihren Administrator. Grund: ' + e.message,
-                duration: 4500,
-                color: "danger"
-              })
+              toasts.error('Tarif konnte nicht gelöscht werden. Bitte kontaktieren Sie Ihren Administrator. Grund: ' + e.message, 4500)
             }
           }
         ))

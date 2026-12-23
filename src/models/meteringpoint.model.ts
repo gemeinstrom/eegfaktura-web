@@ -1,21 +1,23 @@
 import {EnergyBucket, TariffTimeWindow} from "./energy.model";
 
+// a stretch of days without supply (inclusive, YYYY-MM-DD), platform#310
+export type SupplyGap = {from: string, to: string}
+
 export interface ParticipantState {
   activeSince: Date
   inactiveSince: Date
+  // ascending; missing from an older backend
+  gaps?: SupplyGap[]
 }
 
 export type MeteringStateType = "INIT" | "ACTIVE" | "INACTIVE"
 export type MeteringProcessStateType = "NEW" | "INIT" | "PENDING" | "APPROVED" | "ACTIVE" | "INACTIVE" | "REJECTED" | "REVOKED" | "INVALID"
+// the registration is on its way: requested at the grid operator, not yet answered
+export const REQUESTED_STATES: string[] = ["INIT", "PENDING", "APPROVED"]
+// a registration is running: not yet sent (NEW) or requested
+export const REGISTERING_STATES: string[] = ["NEW", ...REQUESTED_STATES]
 export type MeterDirectionType = "GENERATION" | "CONSUMPTION"
 
-// type MapMeterType<PropType> =
-//   PropType extends Metering ? Metering & ActivationProps : PropType;
-//
-// type MapParticipantObject<T> = {
-//   [PropertyKey in keyof T]:
-//   MapMeterType<T[PropertyKey]>;
-// }
 
 export interface Metering {
   meteringPoint: string;
@@ -34,7 +36,8 @@ export interface Metering {
   zip: string,
   status: MeteringStateType,
   statusCode: number,
-  registeredSince: Date,
+  // "YYYY-MM-DD" from the backend and the date pickers; a Date goes out as UTC, which can be the day before
+  registeredSince: Date | string,
   gridOperatorId: string,
   gridOperatorName: string,
   allocationFactor: number,
@@ -51,13 +54,6 @@ export interface Metering {
   fuelCode?: string | null
 }
 
-/*
-export interface ActivationProps {
-  enabled: boolean
-  activationCode: string
-  activationMode: 'ONLINE' | 'OFFLINE'
-}
-*/
 
 //@TODO: Refactor diesen Type --> billing.model.ts (o.ä.)
 export interface ClearingPreviewRequest {
@@ -69,12 +65,6 @@ export interface ClearingPreviewRequest {
   clearingDocumentDate: String;
 }
 
-//@TODO: Refactor diesen Type --> billing.model.ts (o.ä.)
-export interface ClearingPreviewResponse {
-  abstractText : string;
-  billingRunId : string;
-  participantAmounts: ParticipantBillType[];
-}
 
 // Antwort des asynchronen Abrechnungsstarts (POST /api/billing):
 // 202 = gestartet, 409 = läuft bereits (billingRunId des laufenden Laufs),
@@ -100,6 +90,8 @@ export interface BillingRun {
   sepaStatusDateTime: string;
   numberOfInvoices: string;
   numberOfCreditNotes: string;
+  // billing: the last mail run sent the default text, the EEG's own text could not be used (platform#280)
+  mailTemplateFallback?: boolean;
 }
 
 //@TODO: Refactor diesen Type --> billing.model.ts (o.ä.)

@@ -43,7 +43,6 @@ export interface EegPonton {
   smtpConfirmPassword: string
 }
 
-export type EegRegister = Eeg & EegOwner & EegPonton
 
 export interface Address {
   street: string;
@@ -96,22 +95,47 @@ export interface BillingConfig {
   invoiceNumberStart : number;
   creditNoteNumberPrefix : string;
   creditNoteNumberStart : number;
+  // platform#252/#305: optional, an older billing does not send them (see EegBillingConfig.functions)
+  ccToEeg? : boolean;
+  printIssuerPhone? : boolean;
 }
 
-export interface EegRateItem {
-  name: RateTypeEnum;
-  value: string;
-  unit: string;
-  optional: boolean;
+
+
+// Send report of a billing run (billing GET /billingRuns/tenant/{tenant}/mailReports, platform#252 stage 1).
+// Stage 1 reports only what billing knows: the mail was handed over to the mail server or not; no delivery status.
+export type MailOutcome = "HANDED_OVER" | "INVALID_ADDRESS" | "NO_MAIL_DOMAIN" | "FAILED"
+
+export interface MailProblem {
+  participantNumber: string
+  name: string
+  email?: string
+  outcome: MailOutcome
+  detail?: string
 }
 
-export interface EegRate {
-  id: string;
-  name: string;
-  vat: number;
-  type: "EEG" | "EZP" | "VZP";
-  items: EegRateItem[];
+export interface MailReport {
+  billingRunId: string
+  clearingPeriodType: string
+  clearingPeriodIdentifier: string
+  mailStatus: "SENT" | "FAILED" | "IN PROGRESS"
+  sentAt?: string
+  domainCheck: "CHECKED" | "UNAVAILABLE" | "OFF"
+  documents: number
+  handedOver: number
+  notSent: number
+  problems: MailProblem[]
 }
+
+export interface NotificationEntry {
+  type: string
+  process: string
+  date: Date
+  notification: object
+  // list key of entries without a backend id
+  key?: string
+}
+
 
 // '' = not chosen yet: no direct debit (platform#143)
 export type SepaDirectDebitType = 'B2B' | 'CORE' | 'NONE' | '';
@@ -126,21 +150,6 @@ export enum RateTypeEnum {
   FIXSUM1 = ""
 }
 
-export const memberType: EegRateItem[] = [
-  {name: RateTypeEnum.AHEAD, value: "", unit: "€", optional: true},
-  {name: RateTypeEnum.DISCOUNT, value: "", unit: "%", optional: true},
-]
-
-export const vzpType: EegRateItem[] = [
-  {name: RateTypeEnum.CENTPERKWH, value: "", unit: "€", optional: false},
-  {name: RateTypeEnum.INCLUDEKWH, value: "", unit: "kWh", optional: true},
-  {name: RateTypeEnum.DISCOUNTINPERCENT, value: "", unit: "%", optional: true},
-]
-
-export const ezpType: EegRateItem[] = [
-  {name: RateTypeEnum.FIXSUM, value: "", unit: "€", optional: false},
-  {name: RateTypeEnum.CENTPERKWH, value: "", unit: "€" , optional: true},
-]
 
 export interface EegTariff {
   version?: number;
@@ -180,6 +189,9 @@ export interface EegTariff {
   joiningFee?: number
   joiningFeeUseVat?: boolean
   joiningFeeVatInPercent?: number
+  // Text of the joining fee on the invoice (platform#260); a backend with the field always sends one,
+  // „Beitrittsgebühr“ unless the community changed it; an older backend sends none (the form then shows the default)
+  joiningFeeText?: string
 }
 
 // billing GET /api/billingDocuments/tenant/{tenantId}/joiningFeeState: one entry per member with a final document
@@ -264,8 +276,6 @@ export class Message {
     return this.getValue("type")
   }
   public get meteringPoint(): string | string[] {
-    // console.log("get MeteringPoint", this.properties["meteringPoint"])
-    // console.log("get MeteringPoints", this.properties["meteringPoints"])
     if (this.properties) {
       return this.properties["meteringPoint"] ? this.properties["meteringPoint"] as string : this.properties["meteringPoints"] ? this.properties["meteringPoints"].join(", ") : "-"
     }

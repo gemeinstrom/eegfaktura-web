@@ -21,12 +21,12 @@ i18n
       convertDetectedLanguage: (lng) => lng.replace('-', '_')
     },
     lng: "de",
-    // debug: true,
     fallbackLng: 'de',
-    // nonExplicitSupportedLngs: false,
     ns: ['common', 'error'],
     fallbackNS: 'common',
-    defaultNS: 'common'
+    defaultNS: 'common',
+    // React escapes the output itself; i18next would show "&" as "&amp;" in names
+    interpolation: {escapeValue: false}
   });
 
 export default i18n;

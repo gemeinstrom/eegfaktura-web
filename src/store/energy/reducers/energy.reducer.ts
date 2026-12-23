@@ -1,12 +1,6 @@
 import {createReducer} from "@reduxjs/toolkit";
-import {metaAdapter, initialState, reportAdapter, participantReportAdapter} from "../states";
+import {metaAdapter, initialState, participantReportAdapter} from "../states";
 import {clearEnergyState, fetchEnergyReportV2, setSelectedPeriod} from "../actions";
-import {SelectedPeriod} from "../../../models/energy.model";
-
-const reportIdToPeriod = (id: string):SelectedPeriod => {
-  const [type, year, month] = id.split('/')
-  return {type: type as 'YH' | "YQ" | 'YM' | 'Y', year: Number(year), segment: Number(month)}
-}
 
 export const reducer = createReducer(initialState, builder =>
   builder
@@ -19,10 +13,9 @@ export const reducer = createReducer(initialState, builder =>
       state.reportLoading = true
     })
     .addCase(fetchEnergyReportV2.fulfilled, (state, action) => {
-      // an older request answering after a newer one (e.g. without and then with ZVT time windows) is ignored
+      // an older request answering after a newer one (e.g. of the period shown before) is ignored
       if (state.reportRequestId && action.meta.requestId !== state.reportRequestId) return
       const {report} = action.payload
-      // state.selectedPeriod = reportIdToPeriod(report.id)
       state.totalConsumption = report.totalConsumption
       state.totalProduction = report.totalProduction
       participantReportAdapter.setAll(state.participantReports, report.participantReports)

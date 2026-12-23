@@ -15,7 +15,6 @@ import SelectForm from "./form/SelectForm.component";
 import {DebitExtensionComponent} from "./core/DebitExtensionComponent";
 import {isValidEmailList} from "../util/EmailAddress.util";
 import {isDirectDebit} from "../util/MandateReference.util";
-import {useHasBilling} from "../store/hook/Eeg.provider";
 
 interface ParticipantRegisterCommonPaneComponentProps {
   participant: EegParticipant;
@@ -29,10 +28,8 @@ const ParticipantRegisterCommonPaneComponent: FC<ParticipantRegisterCommonPaneCo
 
   const [selectedBusinessType, setSelectedBusinessType] = useState(0)
   const {control, setValue, watch, formState: {errors}} = useFormContext<EegParticipant>();
-  // "Kein SEPA": IBAN and owner optional (cash payment, platform#143); no direct debit without billing (P2P, EVA;
-  // platform#229)
-  const billing = useHasBilling()
-  const debit = billing && isDirectDebit(watch("accountInfo.sepaDirectDebit"))
+  // "Kein SEPA": IBAN and owner optional (cash payment, platform#143)
+  const debit = isDirectDebit(watch("accountInfo.sepaDirectDebit"))
   const {t} = useLocale("common")
 
   const onChangeBusinessType = (s: number) => {
@@ -119,26 +116,16 @@ const ParticipantRegisterCommonPaneComponent: FC<ParticipantRegisterCommonPaneCo
                          (!debit && !values.accountInfo?.iban?.trim()) || !!v?.trim() || t("warnings.account-owner_missing")}}
                        type="text" error={errors.accountInfo?.owner}/>
 
-            {billing && <DebitExtensionComponent />}
+            <DebitExtensionComponent />
 
-            {/*<InputForm name={"accountInfo.bankName"} label={t("account.name")} control={control} type="text"*/}
-            {/*           rules={{required: t("warnings.account-name_missing")}} error={errors.accountInfo?.bankName}/>*/}
-            {/*<InputForm name={"accountInfo.mandateReference"} label={t("account.mandate-reference")} control={control} type="text"*/}
-            {/*           rules={{required: t("warnings.account-mandate_reference_missing")}} error={errors.accountInfo?.mandateReference}/>*/}
-            {/*<DatePickerFormElement name={"accountInfo.mandateDate"} label={t("account.mandate-date")}*/}
-            {/*                       control={control} error={errors.accountInfo?.mandateDate}/>*/}
-            {/*<SelectForm name={"accountInfo.sepaDirectDebit"} label={t("account.sepaDirectDebit")}*/}
-            {/*            control={control} options={getDebitOptions()}/>*/}
 
 
           </IonList>
           <IonList>
-            {/*<IonListHeader style={{margin: "5px 0 2px 0"}}>Steuer Angaben</IonListHeader>*/}
             <div style={{padding: "6px 0 0 14px", fontSize: "14px"}}>Steuer Angaben</div>
             <InputForm name={"vatNumber"} label={t("uid")} control={control} type="text"/>
           </IonList>
           <IonList>
-            {/*<IonListHeader style={{margin: "5px 0 5px 0"}}>Optional</IonListHeader>*/}
             <div style={{padding: "6px 0 0 14px", fontSize: "14px"}}>Optional</div>
             <InputForm name={"optionals.website"} label={t("website")} control={control} type="text"/>
             <DatePickerFormElement control={control} name={"participantSince"} label={t("participant_active-for")}

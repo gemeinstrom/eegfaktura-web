@@ -15,10 +15,11 @@ import {
   IonToolbar,
   SearchbarInputEventDetail,
   useIonAlert,
-  useIonLoading, useIonModal,
-  useIonPopover,
-  useIonToast,
+  useIonLoading,
+  useIonModal,
+  useIonPopover
 } from "@ionic/react";
+import {useToasts} from "../../store/hook/useToasts";
 import {createPeriodIdentifier, SelectedPeriod,} from "../../models/energy.model";
 import ParticipantPeriodHeaderComponent from "./ParticipantPeriodHeader.component";
 import MemberComponent from "./Member.component";
@@ -44,6 +45,7 @@ import {
   energyReportErrorSelector,
   energyReportLoadingSelector,
   meteringEnergyGroup1,
+  meteringEnergyGroup11,
   selectMetaRecord,
   setSelectedPeriod,
 } from "../../store/energy";
@@ -72,7 +74,7 @@ import {reformatDateTimeStamp,} from "../../util/Helper.util";
 import DatepickerPopover from "../dialogs/datepicker.popover";
 import {ExcelReportRequest, ParticipantCp} from "../../models/reports.model";
 import UploadPopup from "../dialogs/upload.popup";
-import {EegContext, useHasBilling, useRefresh, useTenant} from "../../store/hook/Eeg.provider";
+import {EegContext, usePreviewOnly, useRefresh, useTenant} from "../../store/hook/Eeg.provider";
 import {
   billingRunErrorSelector,
   billingRunIsFetchingSelector,
@@ -86,7 +88,7 @@ import {filterActiveMeter, filterActiveParticipantAndMeter,} from "../../util/Fi
 import moment from "moment";
 import {Api} from "../../service";
 import BillingSendButton, {documentCount} from "./BillingSendButton.component";
-import {billingRunBlocker, billingSwitchTooltip, billTotal, buildAllocationMap, downloadWithFeedback, filterSearchQuery} from "./ParticipantPane.functions";
+import {billingRunBlocker, billingSwitchTooltip, reportCp, billTotal, billedReportEntries, buildAllocationMap, buildBillingAllocations, downloadWithFeedback, filterSearchQuery, ZVT_REPORT_FAILED, ZvtWindowsMissing} from "./ParticipantPane.functions";
 import {exportMasterdataWithJoiningFees, hasJoiningFee, JOINING_FEE_EXPORT_WITHOUT_BILLING} from "../../util/JoiningFee.util";
 import {filterParticipant, sortParticipants} from "./ParticipantPane.effects";
 import {withOpenProblems} from "./ParticipantPane.functions";
@@ -100,7 +102,18 @@ import BillingTotalsTable, {
   writeTotalsOpen
 } from "./BillingTotalsTable.component";
 import FilterSegmentComponent from "./FilterSegment.component";
-import {MemberSort, readActionFirst, readMemberSort, writeActionFirst, writeMemberSort} from "./participantSort";
+import {
+  appliedMemberSort,
+  effectiveMemberSort,
+  energySortState,
+  isEnergySort,
+  MemberSortChoice,
+  readActionFirst,
+  readMemberSort,
+  sortByEnergy,
+  writeActionFirst,
+  writeMemberSort
+} from "./participantSort";
 
 import HeaderFavButtonComponent from "../core/HeaderFavButton.component";
 import {Virtuoso} from "react-virtuoso";
@@ -134,7 +147,7 @@ const ParticipantPaneComponent: FC = () => {
 
   const {refresh} = useRefresh();
 
-  const [toaster] = useIonToast();
+  const toasts = useToasts();
 
   const {
     participants,
@@ -163,7 +176,7 @@ const ParticipantPaneComponent: FC = () => {
 
   const {searchQuery, searchActive, toggleSearch, onSearchInput} = useMemberSearch()
   const [selectedFilter, setSelectedFilter] = useState<string>('period');
-  const [memberSort, setMemberSort] = useState<MemberSort>(readMemberSort);
+  const [memberSort, setMemberSort] = useState<MemberSortChoice>(readMemberSort);
   const [actionFirst, setActionFirst] = useState<boolean>(readActionFirst);
   const [downloadBillingId, setDownloadBillingId] = useState<string | undefined>();
 
@@ -260,14 +273,14 @@ const ParticipantPaneComponent: FC = () => {
   const energyReport = useAppSelector(meteringEnergyGroup1);
   const reportLoading = useAppSelector(energyReportLoadingSelector);
   const reportError = useAppSelector(energyReportErrorSelector);
-  // no billing mode for a community without billing (P2P, EVA; platform#229)
-  const billing = useHasBilling();
+  // P2P and EVA: a preview only, no final run (platform#255)
+  const previewOnly = usePreviewOnly();
   useEffect(() => {
-    if (billing && reportLoading) return;
-    const nextBillingEnabled = billing && !!activePeriod && !billingRunBlocker(false, reportError, buildAllocationMap(participants).length);
+    if (reportLoading) return;
+    const nextBillingEnabled = !!activePeriod && !billingRunBlocker(false, reportError, buildAllocationMap(participants).length);
     setBillingEnabled(nextBillingEnabled);
     if (!nextBillingEnabled) toggleShowAmount(false);
-  }, [billing, activePeriod, participants, energyReport, reportLoading, reportError]);
+  }, [activePeriod, participants, energyReport, reportLoading, reportError]);
 
   // the tooltip is derived on render, so it follows a loading report and a period change at once
   const billingSwitchTitle = useMemo(() => billingSwitchTooltip({
@@ -327,29 +340,17 @@ const ParticipantPaneComponent: FC = () => {
     actionFirst
   })
 
-  const onChangeMemberSort = (sort: MemberSort, first: boolean) => {
-    setMemberSort(sort)
-    writeMemberSort(sort)
+  const onChangeMemberSort = (sort: MemberSortChoice, first: boolean) => {
+    const kept = appliedMemberSort(memberSort, sort, energySort)
+    setMemberSort(kept)
+    writeMemberSort(kept)
     setActionFirst(first)
     writeActionFirst(first)
   }
 
-  const infoToast = (message: string) => {
-    toaster({
-      message: message,
-      duration: 3500,
-      position: "bottom",
-    })
-  }
+  const infoToast = (message: string) => toasts.info(message, 3500)
 
-  const errorToast = (message: string) => {
-    toaster({
-      message: message,
-      duration: 4500,
-      position: "bottom",
-      color: "danger",
-    });
-  };
+  const errorToast = (message: string) => toasts.error(message, 4500)
 
   const activateBilling = (c: boolean) => {
     if (c) {
@@ -396,8 +397,7 @@ const ParticipantPaneComponent: FC = () => {
 
   const onUpdatePeriodSelection = (selectedPeriod: SelectedPeriod) => {
     dispatcher(setSelectedPeriod(selectedPeriod));
-    // no billing run to look up without billing (platform#229)
-    if (billing) dispatcher(
+    dispatcher(
       fetchBillingRun({
         tenant: tenant,
         clearingPeriodType: selectedPeriod.type,
@@ -461,9 +461,9 @@ const ParticipantPaneComponent: FC = () => {
 
   const [reportPopover, dismissReport] = useIonPopover(DatepickerPopover, {
     tenant: tenant,
-    onDismiss: (type: number, startDate: Date, endDate: Date) => {
+    onDismiss: (type: number, startDate: Date, endDate: Date, withDetails: boolean) => {
       loading({message: "Daten exportieren ..."});
-      onExport(type, [startDate, endDate])
+      onExport(type, [startDate, endDate], withDetails)
         .then(_ => {
           dismissReport([startDate, endDate], "");
           return dismissLoading();
@@ -481,7 +481,7 @@ const ParticipantPaneComponent: FC = () => {
     onDismiss: (data: any, role: string) => dismissUpload(data, role),
   });
 
-  const onExport = async (type: number, data: any) => {
+  const onExport = async (type: number, data: any, withDetails: boolean) => {
     if (data && eeg) {
       if (type === 0) {
         const ap = allParticipantsSelector(store.getState())
@@ -501,29 +501,22 @@ const ParticipantPaneComponent: FC = () => {
                       (m.status === "ACTIVE" || m.status === 'INACTIVE') &&
                       filterActiveMeter(meta, m, moment(start), moment(_end))
                   )
-                  .map((m) => {
-                    return {
-                      meteringPoint: m.meteringPoint,
-                      direction: m.direction,
-                      name: p.firstname + " " + p.lastname,
-                      activeSince: moment(m.participantState.activeSince).valueOf(),
-                      inactiveSince: moment(m.participantState.inactiveSince).valueOf(),
-                    } as ParticipantCp;
-                  })
+                  .map((m) => reportCp(m, p.firstname + " " + p.lastname))
               ),
             [] as ParticipantCp[]
           ),
+          summaryOnly: !withDetails,
         } as ExcelReportRequest
         return Api.energyService.createReport({tenant, ecId, rcNr}, exportdata);
       } else {
-        // without billing or a tariff with a joining fee the column stays empty anyway: billing is not asked
-        if (!billing || !Object.values(rates).some(r => hasJoiningFee(r))) {
+        // without a tariff with a joining fee the column stays empty anyway: billing is not asked
+        if (!Object.values(rates).some(r => hasJoiningFee(r))) {
           return Api.eegService.exportMasterdata(tenant)
         }
         return exportMasterdataWithJoiningFees(
           () => Api.eegService.fetchJoiningFeeState(tenant),
           (state) => Api.eegService.exportMasterdata(tenant, state),
-          () => toaster({message: JOINING_FEE_EXPORT_WITHOUT_BILLING, duration: 6000, position: "bottom", color: "warning"}));
+          () => toasts.warning(JOINING_FEE_EXPORT_WITHOUT_BILLING, 6000));
       }
     }
   };
@@ -569,17 +562,35 @@ const ParticipantPaneComponent: FC = () => {
   // the run reports FAILED instead of an error text, its documents can be partial).
   const totals = runTotals && billingRun && runTotals.runId === billingRun.id
     && billingRun.runStatus !== "RUNNING" && billingRun.runStatus !== "FAILED" ? runTotals.totals : undefined;
-  const onDoBilling =(preview: boolean, documentDate: Date) => {
+  const onDoBilling = async (preview: boolean, documentDate: Date) => {
     if (activePeriod) {
       // platform#189: never start a run without energy (an empty list gave a finished run without documents). Read
       // from the store now: this runs from the dialog's closure, the rendered values can be older than the report.
       const state = store.getState();
-      const loading = energyReportLoadingSelector(state);
+      const reportLoading = energyReportLoadingSelector(state);
       const error = energyReportErrorSelector(state);
-      const allocations = loading || error ? [] : buildAllocationMap(participants);
-      const blocker = billingRunBlocker(loading, error, allocations.length);
+      const entries = reportLoading || error ? [] : billedReportEntries(participants);
+      const blocker = billingRunBlocker(reportLoading, error, entries.length);
       if (blocker) {
         presentAlert({subHeader: "Abrechnung nicht möglich", message: blocker, buttons: ["OK"]});
+        return;
+      }
+      // ZVT (platform#289): the shown report has no time windows; the per-window sums are fetched for the run only
+      let allocations;
+      try {
+        allocations = await buildBillingAllocations(entries, participants, ratesMapSelector(state), async (request) => {
+          await loading({message: "Energiemengen der Zeitfenster werden geladen ..."});
+          try {
+            return await Api.energyService.fetchReportV2({tenant, ecId, rcNr}, activePeriod.year,
+              activePeriod.segment, activePeriod.type, request);
+          } finally {
+            await dismissLoading();
+          }
+        });
+      } catch (e) {
+        console.error("Billing run not started: per-window sums of time-based tariffs not loaded", e);
+        presentAlert({subHeader: "Abrechnung nicht möglich",
+          message: e instanceof ZvtWindowsMissing ? e.message : ZVT_REPORT_FAILED, buttons: ["OK"]});
         return;
       }
       documentDate?.setHours(12);
@@ -655,21 +666,17 @@ const ParticipantPaneComponent: FC = () => {
     onSearchInput(e.detail.value)
   };
 
-  // // const handleSearchClear = (e:  IonSearchbarCustomEvent<void>) => {
-  // //   if (selectedParticipant) {
-  // //     const p_idx = findIndexInParticipantList(viewEntities, selectedParticipant.id)
-  // //     console.log("Handle Search Clear", selectedParticipant, p_idx, viewEntities)
-  // //     if (p_idx < 0) {
-  // //       listRef.current?.scrollToIndex({index: 0, offset: p_idx})
-  // //     }
-  // //   }
-  // // }
-  //
-  // const findIndexInParticipantList = (viewEntities: EegParticipant[], participantId: string) => {
-  //   return viewEntities.findIndex(v => v.id === participantId)
-  // }
 
-  const viewPortItems = filterSearchQuery(viewEntities, searchQuery)
+  // energy sort (platform#259): on the shown list, by the kWh of the metering point cards; a chosen energy sort waits
+  // while it is not available (see energySortState). In the billing view a member's € sum is shown once per entry, so
+  // its metering points stay together there.
+  const meterEnergy = useAppSelector(meteringEnergyGroup11)
+  const energySort = energySortState(hideMeter, hideProducers, hideConsumers)
+  const listSort = effectiveMemberSort(memberSort, energySort)
+  const searchedItems = useMemo(() => filterSearchQuery(viewEntities, searchQuery), [viewEntities, searchQuery])
+  const viewPortItems = isEnergySort(listSort.sort)
+    ? sortByEnergy(searchedItems, meterEnergy, {perMeter: hideMember && !showAmount, actionFirst, reversed: listSort.reversed})
+    : searchedItems
 
   const RowElement: FC<{ participant: EegParticipant }> = ({participant}) => {
     const command = participant
@@ -731,7 +738,6 @@ const ParticipantPaneComponent: FC = () => {
   return (
     <div className={"participant-pane"}>
       <div className={"pane-body"}>
-        {/*<DatepickerComponent range={dismiss} trigger="open-datepicker-dialog" />*/}
         <div className={"pane-content"}>
           <IonToolbar
             color="eeglight"
@@ -744,7 +750,6 @@ const ParticipantPaneComponent: FC = () => {
             </IonButtons>
             <IonButtons slot="end">
               <HeaderFavButtonComponent icon={search} onClick={toggleSearch}/>
-              {/*{eeg && !eeg.online && (*/}
               <HeaderFavButtonComponent icon={cloudUploadOutline} onClick={(e: any) =>
                 uploadPopover({
                   event: e,
@@ -755,7 +760,6 @@ const ParticipantPaneComponent: FC = () => {
                   onDidDismiss: (e: CustomEvent) => onImport(e.detail.data),
                 })
               }/>
-              {/*)}*/}
               <HeaderFavButtonComponent icon={downloadOutline} onClick={(e: any) =>
                 reportPopover({
                   event: e,
@@ -764,7 +768,6 @@ const ParticipantPaneComponent: FC = () => {
                   alignment: "start",
                   // the calendar opens in a portal outside the popover, the focus trap would take the focus from its year and month
                   cssClass: "upload-popover ion-disable-focus-trap",
-                  // onDidDismiss: (e: CustomEvent) => onExport(e.detail.data),
                 })}/>
               <HeaderFavButtonComponent icon={add} routerLink="/page/addParticipant" routerDirection="root"/>
             </IonButtons>
@@ -775,12 +778,12 @@ const ParticipantPaneComponent: FC = () => {
                 style={{"--box-shadow": "undefined"}}
                 debounce={500}
                 onIonInput={handleSearchInput}
-                // onIonClear={handleSearchClear}
               ></IonSearchbar>
             </IonToolbar>
           )}
           <FilterSegmentComponent selectedOption={selectedFilter} setSelectedOption={setSelectedFilter}
-                                  memberSort={memberSort} actionFirst={actionFirst} setMemberSort={onChangeMemberSort}/>
+                                  memberSort={listSort} actionFirst={actionFirst} energySort={energySort}
+                                  setMemberSort={onChangeMemberSort}/>
           <ParticipantPeriodHeaderComponent
             activePeriod={activePeriod}
             onUpdatePeriod={onUpdatePeriodSelection}
@@ -794,29 +797,14 @@ const ParticipantPaneComponent: FC = () => {
                       const index = parseInt(el.getAttribute("data-index") ?? "0");
                       if (viewPortItems[index]) {
                         const mp = /*hideMeter || hideMember ? 0 : */viewPortItems[index].meters.length
-                        // console.log("ItemSize", el.scrollHeight, el.offsetHeight, h, el.getBoundingClientRect().height, el, field, hideMeter, hideMember, hideConsumers, hideProducers)
                         return el.offsetHeight === 0
                           ? (hideMeter ? 0 : mp * 65) + (hideMember ? 0 : 55)
                           : el.offsetHeight
                       }
                       return 200
                     }}
-            // data={viewPortItems}
-            // initialPrerender={10}
-            // initialIndex={9}
-            // initialOffset={100}
-            // itemSize={viewPortItems.length}
-            // initialAlignToTop={false}
-            // overscan={10}
-            // withCache={false}
-            // itemMargin={8}
                     itemContent={(index, _, {isScrolling}) => {
                       const command = viewPortItems[index];
-                      // if (isScrolling) {
-                      //   return (
-                      //     <div style={{height: "200px", width: "100%"}}></div>
-                      //   )
-                      // }
                       if (command.meters.length > 0) {
                         return (
                           <div
@@ -874,7 +862,7 @@ const ParticipantPaneComponent: FC = () => {
           }
         </div>
         <div className={"pane-footer"}>
-          {billing && showAmount && (
+          {showAmount && (
             <div>
               {totals && <BillingTotalsTable totals={totals} open={totalsOpen}/>}
               <IonRow>
@@ -988,16 +976,19 @@ const ParticipantPaneComponent: FC = () => {
                           {"EXCEL"}
                         </IonButton>
                       </div>
-                      <IonButton
-                        expand="block"
-                        disabled={activePeriod === undefined || !previewValid}
-                        onClick={() => openBillingCheck('billing', documentDateBilling.current)}
-                      >{`ABRECHNUNG DURCHFÜHREN (${billingInfo.length})`}</IonButton>
+                      {previewOnly
+                        ? <div>Bei Peer-to-Peer und Eigenversorgung erstellt eegFaktura nur eine Vorschau, keine
+                            endgültige Abrechnung.</div>
+                        : <IonButton
+                          expand="block"
+                          disabled={activePeriod === undefined || !previewValid}
+                          onClick={() => openBillingCheck('billing', documentDateBilling.current)}
+                        >{`ABRECHNUNG DURCHFÜHREN (${billingInfo.length})`}</IonButton>}
                     </>
                   )}
                   {!billingRunIsFetching && billingRunStatus === "DONE" && (
                     <>
-                      {/* the send state is shown on the send button („Bereits versendet (…)“) */}
+                      {/* the send state is shown on the send button („Versandbericht (…)“ or „Bereits versendet (…)“) */}
                       <div>
                         {"Abgerechnet (" +
                           reformatDateTimeStamp(
@@ -1040,12 +1031,12 @@ const ParticipantPaneComponent: FC = () => {
           )}
           <div className={"button-bar"}>
             <div style={{marginLeft: "20px"}}>
-              {billing && <SlideButtonComponent
+              <SlideButtonComponent
                 checked={showAmount}
                 disabled={!billingEnabled}
                 title={billingSwitchTitle}
                 setChecked={(c) => activateBilling(c)}
-              ></SlideButtonComponent>}
+              ></SlideButtonComponent>
             </div>
             <div
               style={{

@@ -13,7 +13,7 @@ import {
   UseIonModalResult
 } from "@ionic/react";
 import {BasicSelectComponent} from "../../components/form/BasicSelect.component";
-import {JoinStrings} from "../../util/Helper.util";
+import {memberOptions} from "../../util/FilterHelper";
 import {PartialChangeFunction} from "../../components/form/InputForm.component";
 
 import "./MoveMeteringPoint.hook.scss"
@@ -28,16 +28,11 @@ const MoveMeteringPointHook: FC<{meter: Metering, participants: EegParticipant[]
   }
 
   return (
-    // <IonPage>
       <div className={"inner-content"}>
       <IonCardHeader>Zählpunkt verschieben</IonCardHeader>
       <IonCardContent>
         <BasicSelectComponent control={control} name="participantId"
-                              options={participants
-                                .sort((a,b) => a.lastname && b.lastname ? a.lastname.localeCompare(b.lastname) : a.firstname.localeCompare(b.firstname))
-                                .map((p) => {
-                                return {value: p.id, label: JoinStrings(" ", "-", p.participantNumber, p.lastname ? p.lastname : "", p.firstname)}
-                              })} label={"Verschieben zu"} rules={{required: true}}/>
+                              options={memberOptions(participants)} label={"Verschieben zu"} rules={{required: true}}/>
         <div style={{padding: "25px"}}>
           <p style={{paddingBottom: "20px"}}>
             Wenn ein Zählpunkt innerhalb Ihrer Gemeinschaft auf ein anderes Mitglied übertragen wird,
@@ -53,7 +48,6 @@ const MoveMeteringPointHook: FC<{meter: Metering, participants: EegParticipant[]
         <IonButton onClick={handleSubmit(onMove)} disabled={!(isDirty || isValid)}>{t("button_labels.submit")}</IonButton>
       </div>
       </div>
-    // </IonPage>
   )
 }
 

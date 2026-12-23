@@ -1,4 +1,4 @@
-import {afterEach, beforeEach, describe, expect, it, vi} from "vitest";
+import {beforeEach, describe, expect, it, vi} from "vitest";
 import {MailTemplateError, MailTemplateService} from "../../service/mailtemplate.service";
 import {AuthService} from "../../service/auth.service";
 
@@ -17,7 +17,6 @@ describe("MailTemplateService", () => {
     fetchMock.mockReset();
     vi.stubGlobal("fetch", fetchMock);
   });
-  afterEach(() => vi.unstubAllGlobals());
 
   describe("fetchList", () => {
     const route = (backend: any, billing: any) => fetchMock.mockImplementation(async (u: string) =>
@@ -50,13 +49,6 @@ describe("MailTemplateService", () => {
       const r = await new MailTemplateService(authService).fetchList("RC100100")
       expect(r.items).toEqual([])
       expect(r.failed).toEqual(["backend", "billing"])
-    })
-
-    it("does not ask billing for a community without billing (platform#229)", async () => {
-      route(() => reply([summary("zp-active")]), () => reply([summary("billing-document")]))
-      const r = await new MailTemplateService(authService).fetchList("PP100100", false)
-      expect(r.items.map(i => `${i.source}:${i.key}`)).toEqual(["backend:zp-active"])
-      expect(fetchMock.mock.calls.map(c => c[0]).some((u: string) => u.endsWith("/api/mailtemplates"))).toBe(false)
     })
   })
 

@@ -1,4 +1,4 @@
-import {EdaHistory} from "../../../models/process.model";
+import {EdaHistory, EdaResponseCode} from "../../../models/process.model";
 import React from "react";
 import {IonIcon} from "@ionic/react";
 import {chevronForwardOutline} from "ionicons/icons";
@@ -9,6 +9,17 @@ import {formatDate} from "../../../util/DateFormat.util";
 // Dates and times of the process history in German format (platform#224), in local time like the other dates of the app.
 export const formatHistoryDate = (d: Date) => formatDate(d)
 export const formatHistoryTime = (d: Date) => moment(d).format("HH:mm:ss")
+
+// The backend leaves responseData out when it is empty (omitempty): a message without it has no entries. Read
+// unguarded, it threw and the whole list of the process stayed empty (web 261128-mm2).
+export const historyResponseData = (e: EdaHistory): Record<string, any>[] => e.message?.responseData ?? []
+
+// All response codes of a message as text, in the order of the message. Grid operators send a rejection with two
+// codes in two entries (e.g. 55 and 76); showing only the first code of the last entry hid the telling one (platform#316).
+export const historyResponseCodes = (e: EdaHistory): string => {
+  const codes = historyResponseData(e).flatMap((r) => r.responseCode ?? []) as number[]
+  return codes.length > 0 ? Array.from(new Set(codes)).map((c) => EdaResponseCode.getMessage(c)).join(", ") : "-"
+}
 
 const renderTableWithConversationId = (headers: string[], e: EdaHistory[]) => {
   return (

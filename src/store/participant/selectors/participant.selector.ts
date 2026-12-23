@@ -5,26 +5,13 @@ import {adapter, featureKey, ParticipantState} from "../states";
 import {Metering} from "../../../models/meteringpoint.model";
 import {selectedPeriodSelector} from "../../energy";
 import {filterActiveParticipantAndMeter} from "../../../util/FilterHelper.unit";
-import {getPeriodDates} from "../../../util/FilterHelper";
+import {periodRange} from "../../../util/Helper.util";
 
-const {selectAll, selectById, selectEntities} = adapter.getSelectors();
+const {selectAll, selectById} = adapter.getSelectors();
 
 const featureStateSelector = (state: { [featureKey]: ParticipantState }) => state[featureKey];
 
-export const entitiesSelector = createSelector(
-  featureStateSelector,
-  selectEntities
-);
 
-export const isFetchingSelector = createSelector(
-  featureStateSelector,
-  state => state.isFetching
-);
-
-// export const rateSelector = createSelector(
-//   featureStateSelector,
-//   selectAll
-// );
 
 export const allParticipantsSelector = createSelector(
   featureStateSelector,
@@ -41,11 +28,10 @@ export const activeParticipantsSelector1 = createSelector(
   selectedPeriodSelector,
   (participants, period): EegParticipant[] => {
     if (period) {
-      const [start, end] = getPeriodDates(period)
+      const [start, end] = periodRange(period)
       return filterActiveParticipantAndMeter(participants, start, end)
     }
     return [...participants]
-    // return []
   }
 )
 

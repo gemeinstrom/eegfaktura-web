@@ -26,7 +26,6 @@ interface LoadSharingComponentProps {
 }
 const DashboardLayoutComponent: FC<LoadSharingComponentProps> = ({consumed, produced, allocated, participants, activePeriod}) => {
   const rates = useAppSelector(ratesMapSelector)
-  // const activePeriod = useAppSelector(selectedPeriodSelector);
   const periods = useAppSelector(periodsSelector);
   const tenant = useTenant()
   const {t} = useLocale("common")
@@ -37,6 +36,12 @@ const DashboardLayoutComponent: FC<LoadSharingComponentProps> = ({consumed, prod
   const [reportFailed, setReportFailed] = useState(false)
   const [reportLoaded, setReportLoaded] = useState(false)
   const [attempt, setAttempt] = useState(0)
+  // The charts take seconds for a large community. The request carries only the community and the period; they load
+  // again when the metering points change (added, removed, direction, active range), not on every other member or
+  // metering point change (each one gives a new member array).
+  // Conservative: the request has no metering points, but the charts loaded again on such changes before; that stays.
+  const metersKey = useMemo(() => JSON.stringify(participants.flatMap(p => p.meters.map(m =>
+    [m.meteringPoint, m.direction, m.participantState?.activeSince, m.participantState?.inactiveSince]))), [participants])
 
   useEffect(() => {
     let ignore = false   // a late answer for an earlier period or participant list sets nothing
@@ -45,23 +50,20 @@ const DashboardLayoutComponent: FC<LoadSharingComponentProps> = ({consumed, prod
     if (tenant.ecId && activePeriod) {
       setReportFailed(false)
       setReportLoaded(false)
-      // dismissLoading(true)
       Api.energyService.fetchCombinedReportV2(tenant, ["intraday", "loadcurve"], activePeriod).then((d) => {
-        // dismissLoading(false)
         if (ignore) return
         setCombinedReport((d ?? []).reduce((r, d) => {
           return {...r, [d.reportName]: d.reportData}
         }, {} as Record<string, ReportNamedData[] | undefined>))
         setReportLoaded(true)
       }).catch(() => {
-        // dismissLoading(false)
         if (ignore) return
         setCombinedReport({intraday: undefined, loadcurve: undefined})
         setReportFailed(true)
       })
     }
     return () => { ignore = true }
-  }, [tenant.ecId, activePeriod, participants, attempt]);
+  }, [tenant.ecId, activePeriod, metersKey, attempt]);
 
   const energyDate = useMemo(() => periods, [periods])
 
@@ -97,7 +99,7 @@ const DashboardLayoutComponent: FC<LoadSharingComponentProps> = ({consumed, prod
           </div>
           <div className="eeg-card-border" style={{margin: "10px"}}>
             {showChart(combinedReport.loadcurve, <LoadSharingComponent activePeriod={activePeriod} report={combinedReport.loadcurve} tenant={tenant} energyDate={energyDate}
-                                                                     dayRange={bounds}/>)}
+                                                                     dayRange={bounds} participants={participants}/>)}
           </div>
         </div>
         <div style={{display: "grid", gridTemplateRows: "50% 50%"}}>

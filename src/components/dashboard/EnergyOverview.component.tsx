@@ -1,4 +1,4 @@
-import React, {FC, useEffect, useState} from "react";
+import React, {FC, useEffect, useId, useState} from "react";
 import BarComponent from "../core/Bar.component";
 import {activeMeterEnergyArray, useAppSelector} from "../../store";
 import {PieSeriesType} from "../../pages/Dashboard.page";
@@ -9,7 +9,7 @@ import {formatKwh} from "../../util/Number.util";
 import {IonContent, IonIcon, IonPopover} from "@ionic/react";
 import {helpCircleOutline} from "ionicons/icons";
 import {Api} from "../../service";
-import {useHasBilling, useTenant} from "../../store/hook/Eeg.provider";
+import {useTenant} from "../../store/hook/Eeg.provider";
 import {TradedSummary, tradedSummary} from "./EnergyOverview.functions";
 
 interface OverviewComponentProps {
@@ -21,15 +21,12 @@ interface OverviewComponentProps {
 
 const EnergyOverviewComponent: FC<OverviewComponentProps> = ({consumed, produced, allocated, rates}) => {
 
+  // help popovers open on click/tap (phones have no hover); unique ids like BalanceValue
+  const helpId = `overview-help-${useId().replace(/:/g, "")}`
   const meterGroup = useAppSelector(activeMeterEnergyArray)
   const activePeriod = useAppSelector(selectedPeriodSelector)
-  // const tenant = useAppSelector(activeTenant)
   const tenant = useTenant()
-  const billing = useHasBilling()
 
-  // const [producedEnergy, setProducedEnergy] = useState<number>(0)
-  // const [consumedEnergy, setConsumedEnergy] = useState<number>(0)
-  // const [distributedEnergy, setDistributedEnergy] = useState<number>(0)
   const [preProducedEnergy, setPreProducedEnergy] = useState<number>(0)
   const [preConsumedEnergy, setPreConsumedEnergy] = useState<number>(0)
   const [preDistributedEnergy, setPreDistributedEnergy] = useState<number>(0)
@@ -37,12 +34,6 @@ const EnergyOverviewComponent: FC<OverviewComponentProps> = ({consumed, produced
 
   const [producedEnergy, consumedEnergy, distributedEnergy] = [produced.value, consumed.value, allocated.value]
 
-  // useEffect(() => {
-  //   setProducedEnergy(produced.value)
-  //   setConsumedEnergy(consumed.value)
-  //   setDistributedEnergy(allocated.value)
-  // }, [consumed, produced, allocated]);
-  //
   useEffect(() => {
     meterGroup && rates && calculateSummary()
   }, [meterGroup, rates]);
@@ -96,8 +87,8 @@ const EnergyOverviewComponent: FC<OverviewComponentProps> = ({consumed, produced
             <div style={{flexBasis: "20%"}}>
               <div style={{display: "flex", gap: "10px", alignItems: "center"}}>
                 <div>Produziert</div>
-                <IonIcon id="hover-help-producer" icon={helpCircleOutline} />
-                <IonPopover trigger="hover-help-producer" triggerAction="hover">
+                <IonIcon id={`${helpId}-producer`} icon={helpCircleOutline} style={{cursor: "pointer"}}/>
+                <IonPopover trigger={`${helpId}-producer`} triggerAction="click">
                   <IonContent class="ion-padding">Produktion in der selektierten Periode. Der Balken visualisiert das Verhältnis von "Verteilung in der EEG / Gesamtproduktion"</IonContent>
                 </IonPopover>
               </div>
@@ -117,8 +108,8 @@ const EnergyOverviewComponent: FC<OverviewComponentProps> = ({consumed, produced
             <div style={{flexBasis: "20%"}}>
               <div style={{display: "flex", gap: "10px", alignItems: "center"}}>
                 <div>Verteilt</div>
-                <IonIcon id="hover-help-consumer" icon={helpCircleOutline}/>
-                <IonPopover trigger="hover-help-consumer" triggerAction="hover">
+                <IonIcon id={`${helpId}-consumer`} icon={helpCircleOutline} style={{cursor: "pointer"}}/>
+                <IonPopover trigger={`${helpId}-consumer`} triggerAction="click">
                   <IonContent class="ion-padding">Verteilung in der EEG in der selektierten Periode. Der Balken visualisiert
                     das Verhältnis von "Verteilung in der EEG / Gesamtverbrauch"</IonContent>
                 </IonPopover>
@@ -140,8 +131,8 @@ const EnergyOverviewComponent: FC<OverviewComponentProps> = ({consumed, produced
             <div style={{flexBasis: "20%"}}>
               <div style={{display: "flex", gap: "10px", alignItems: "center"}}>
                 <div>EVU</div>
-                <IonIcon id="hover-help-evu" icon={helpCircleOutline}/>
-                <IonPopover trigger="hover-help-evu" triggerAction="hover">
+                <IonIcon id={`${helpId}-evu`} icon={helpCircleOutline} style={{cursor: "pointer"}}/>
+                <IonPopover trigger={`${helpId}-evu`} triggerAction="click">
                   <IonContent class="ion-padding">Nicht verbrauchte Energie, welche an die EVU weitergegeben wird.
                     Der Balken visualisiert
                     das Verhältnis von "Gesamtverbrauch - Verteilung in der EEG / Gesamtverbrauch"</IonContent>
@@ -161,9 +152,8 @@ const EnergyOverviewComponent: FC<OverviewComponentProps> = ({consumed, produced
           </div>
           <div style={{fontSize: "10px"}}>*) vorherige Periode{activePeriod ? `: ${periodDisplayString(getPreviousPeriod(activePeriod))}` : ""}</div>
         </div>
-        {/* bought and sold count only metering points with a tariff, and the hint names those without one: none
-            without billing (P2P, EVA; platform#229) */}
-        {billing && <div style={{display: "flex", flexFlow: "column", height: "100%", margin: "8px", flex: "1", flexBasis: "30%"}}>
+        {/* bought and sold count only metering points with a tariff, and the hint names those without one */}
+        <div style={{display: "flex", flexFlow: "column", height: "100%", margin: "8px", flex: "1", flexBasis: "30%"}}>
           <div style={{display: "flex", flexFlow: "column", height: "100%", background: "#EAE7D9", padding: "8px"}}>
             <div style={{borderBottom: "1.5px solid #368060"}}>Energiemengen:</div>
             <div style={{
@@ -201,7 +191,7 @@ const EnergyOverviewComponent: FC<OverviewComponentProps> = ({consumed, produced
             </div>
 
           </div>
-        </div>}
+        </div>
       </div>
     </div>
   )
